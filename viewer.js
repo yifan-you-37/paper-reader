@@ -223,12 +223,35 @@
     c.append(v, lbl); grid.append(c);
     return c;
   }
-  function frameCard(src, label) {
+  function frameCard(src, label, anchor) {
     vidCount++; countVids();
     const c = $('div', 'card'), fr = $('iframe');
     fr.src = src; fr.allow = 'fullscreen; encrypted-media'; fr.allowFullscreen = true;
-    c.append(fr, $('div', 'lbl', label));
+    const lbl = $('div', 'lbl', label);
+    const a = $('a', '', 'Watch on the article page'); a.href = D.url.split('#')[0] + (anchor ? '#' + anchor : ''); a.target = '_blank';
+    lbl.append($('div', '', ''), a);
+    c.append(fr, lbl);
     grid.append(c);
+  }
+  // Science's in-article movies (Cadmore player): the player page lists a direct MP4 download.
+  async function cadmore(e) {
+    const holder = $('div', 'card loadcard', 'Loading ' + (e.label || 'movie') + '…');
+    grid.append(holder);
+    try {
+      const r = await fetch(e.src);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const html = await r.text();
+      const unesc = x => x.replace(/\\u0026/g, '&').replace(/\\\//g, '/');
+      const m = html.match(/Download\\?"\s*:\s*\\?"(https?:\/\/[^"\\]+(?:\\u0026[^"\\]+)*)/);
+      if (!m) throw new Error('no download link');
+      const fn = html.match(/DownloadFileName\\?"\s*:\s*\\?"([^"\\]+)/);
+      holder.remove();
+      const url = unesc(m[1]);
+      videoCard(url, e.label, fn ? unesc(fn[1]) : 'movie.mp4', url);
+    } catch (err) {
+      holder.remove();
+      frameCard(e.src, e.label, e.anchor);
+    }
   }
 
   D.videos.forEach(v => videoCard(v.url, v.label, v.name));
@@ -257,7 +280,7 @@
       frameCard(embedUrl, e.label);
     }
   }
-  D.embeds.forEach(e => e.type === 'brightcove' ? brightcove(e) : frameCard(e.src, e.label));
+  D.embeds.forEach(e => e.type === 'brightcove' ? brightcove(e) : /cadmore\.media/.test(e.src) ? cadmore(e) : frameCard(e.src, e.label, e.anchor));
 
   // ---------- zip support ----------
   async function openZip(d, statusEl, target) {

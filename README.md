@@ -15,7 +15,7 @@ Shortcut: **Alt+Shift+R**.
 | Publisher | Notes |
 |---|---|
 | PNAS | videos and the SI Appendix PDF |
-| Science / Science Robotics | movie zips load with one click (they can be 100+ MB); in-article movies use Science's player |
+| Science / Science Robotics | supplementary movies, movie zips (one click; they can be 100+ MB), and in-article movies from Science's Cadmore player as direct MP4s |
 | Wiley (Advanced Materials, Advanced Science, …) | videos and Supporting Information .docx |
 | Nature / Nature Communications | supplementary movies, PDFs and source-data zips |
 | Sage (IJRR, Soft Robotics) | streaming videos are fetched as MP4 where possible, otherwise Sage's own player is embedded |
@@ -33,7 +33,7 @@ Other sites that use standard `citation_*` metadata and `<figure>` markup usuall
 3. Click **Load unpacked** and choose the `paper-reader` folder.
 4. Pin Paper Reader from the puzzle-piece menu.
 
-Chrome warns that the extension can read data on all sites. It needs that to download supplementary files from publisher file servers (for example `static-content.springer.com`). It only reads a page when you click its button, and nothing is sent anywhere except the requests to the publisher's own files and a version check against this repository.
+Chrome warns that the extension can read data on all sites and can change network headers. It needs the first to download supplementary files from publisher file servers. The second is used only inside the reader tab, so that video players which refuse to be embedded outside the publisher's site (such as Science's Cadmore player) can still play there. It only reads a page when you click its button, and nothing is sent anywhere except the requests to the publisher's own files and a version check against this repository.
 
 ## Updating
 

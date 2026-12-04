@@ -179,7 +179,7 @@
     const src = abs(fr.getAttribute('src'));
     if (!/^https?:/.test(src)) return;
     const f = fr.closest('figure'), c = f.querySelector('figcaption');
-    embeds.push({ type: 'iframe', src, label: c ? textOf(c) : 'Video' });
+    embeds.push({ type: 'iframe', src, label: c ? textOf(c) : 'Video', anchor: f.id || '' });
   });
 
   if (ieeeMediaPage && !docs.length && !videos.length) docs.push({ url: ieeeMediaPage, name: 'Supplemental Items', label: 'Supplemental Items (open on IEEE Xplore)', kind: 'page', size: '' });
