@@ -67,17 +67,47 @@
   });
   let running = 0; const queue = [];
   const pump = () => { while (running < 2 && queue.length) { const job = queue.shift(); running++; job().finally(() => { running--; pump(); }); } };
+  // The tab used for those downloads: the article tab if it's still on the publisher's site,
+  // otherwise a background tab we open on the article and close again when idle.
+  let helperP = null, helperId = null, helperTimer = null;
+  const originOf = u => { try { return new URL(u).origin; } catch (e) { return ''; } };
+  async function articleTab(fileUrl) {
+    const want = [originOf(D.url), originOf(fileUrl)];
+    if (D.tabId) {
+      try { const t = await chrome.tabs.get(D.tabId); if (want.includes(originOf(t.url))) return t.id; } catch (e) { }
+    }
+    if (!helperP) helperP = (async () => {
+      const me = await chrome.tabs.getCurrent();
+      const t = await chrome.tabs.create({ url: D.url, active: false, index: me.index + 1, openerTabId: me.id });
+      helperId = t.id;
+      await chrome.storage.session.set({ ['helper:' + t.id]: 1 });     // so auto-open leaves this tab alone
+      const want = originOf(D.url);
+      for (let i = 0; i < 100; i++) {                                 // wait up to ~25 s for the article to load
+        const cur = await chrome.tabs.get(t.id);
+        if (cur.status === 'complete' && originOf(cur.url) === want) break;
+        await new Promise(r => setTimeout(r, 250));
+      }
+      return t.id;
+    })().catch(e => { helperP = null; throw e; });
+    return helperP;
+  }
+  function touchHelper() {
+    clearTimeout(helperTimer);
+    helperTimer = setTimeout(() => { if (helperId && running === 0 && !queue.length) { chrome.tabs.remove(helperId).catch(() => { }); helperId = null; helperP = null; } else touchHelper(); }, 45000);
+  }
+  addEventListener('pagehide', () => { if (helperId) chrome.tabs.remove(helperId).catch(() => { }); });
   function fetchViaTab(url, onProgress) {
     return new Promise((resolve, reject) => {
       queue.push(async () => {
         const name = 'pr-' + Date.now() + '-' + (++seq);
         const done = new Promise((res, rej) => { waiters[name] = { resolve: res, reject: rej, onProgress }; });
         try {
-          if (!D.tabId) throw new Error('no article tab');
-          await chrome.scripting.executeScript({ target: { tabId: D.tabId }, func: tabFetcher, args: [url, name] });
+          const tabId = await articleTab(url);
+          await chrome.scripting.executeScript({ target: { tabId }, func: tabFetcher, args: [url, name] });
+          touchHelper();
         } catch (e) {
           delete waiters[name];
-          reject(new Error('keep the article tab open (' + e.message + ')'));
+          reject(new Error('could not reach the publisher page (' + e.message + ')'));
           return;
         }
         try { resolve(await done); } catch (e) { reject(e); }
@@ -121,7 +151,20 @@
   navLink('figures', 'Figures (' + D.figures.length + ')');
   navLink('videos', 'Videos');
   navLink('supp', 'Supplementary');
-  const orig = $('a', '', 'Original ↗'); orig.href = D.url; orig.target = '_blank'; nav.append(orig);
+  const orig = $('a', '', 'Original'); orig.href = D.url; orig.title = 'Show the publisher\'s page in this tab';
+  orig.onclick = async (ev) => {
+    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button === 1) return;   // let ⌘-click open a new tab as usual
+    ev.preventDefault();
+    try {
+      const me = await chrome.tabs.getCurrent();
+      const u = new URL(D.url); u.hash = '';
+      await chrome.storage.session.set({ ['shown:' + me.id + ':' + u.href]: 1 });     // don't bounce back into the reader
+      await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [me.id * 2 + 1, me.id * 2 + 2] });
+    } catch (e) { }
+    location.href = D.url;
+  };
+  nav.append(orig);
+  const gear = $('a', '', 'Settings'); gear.onclick = () => chrome.runtime.openOptionsPage(); nav.append(gear);
 
   // ---------- update check (compares with the manifest on GitHub) ----------
   (async () => {

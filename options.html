@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Paper Reader settings</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+<main class="settings">
+  <h1>Paper Reader settings</h1>
+
+  <fieldset>
+    <legend>Theme</legend>
+    <label><input type="radio" name="theme" value="system"><span>Follow system<small>Light or dark to match your Mac's appearance setting.</small></span></label>
+    <label><input type="radio" name="theme" value="light"><span>Light</span></label>
+    <label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Opening articles</legend>
+    <label><input type="checkbox" id="autoOpen"><span>Open the reader automatically
+      <small>When you open a journal article, the tab switches to the reader. Use "Original" in the reader to see the publisher's page (it won't switch back again), or the browser's back button.</small></span></label>
+    <label class="indent"><input type="checkbox" id="autoAggregator"><span>Also when the paper is on PubMed, PMC, ResearchGate and similar sites
+      <small>Goes to the publisher's page first and opens the reader there.</small></span></label>
+  </fieldset>
+
+  <fieldset>
+    <legend>PubMed, PMC, ResearchGate and similar sites</legend>
+    <p class="muted" style="margin:4px 0">When you click Paper Reader on these sites, it finds the paper's DOI, opens the publisher's page and runs there, because the figures, videos and supplements live on the publisher's site.</p>
+  </fieldset>
+
+  <div class="saved" id="saved"></div>
+  <p class="muted" style="font-size:13px">Version <span id="ver"></span> · <a href="https://github.com/yifan-you-37/paper-reader" target="_blank">GitHub</a></p>
+</main>
+<script src="options.js"></script>
+</body>
+</html>

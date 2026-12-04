@@ -10,6 +10,16 @@ A Chrome extension for reading journal articles. Click the toolbar button on an 
 
 Shortcut: **Alt+Shift+R**.
 
+## Settings
+
+Click **Settings** in the reader (or right-click the toolbar button → Options):
+
+- **Theme:** follow system, light or dark.
+- **Open the reader automatically:** when you open a journal article, the tab switches to the reader. **Original** in the reader shows the publisher's page in the same tab without switching back, and the back button works as usual.
+- **Also on PubMed, PMC, ResearchGate and similar sites:** with auto-open on, the tab first goes to the publisher's page (via the paper's DOI) and opens the reader there.
+
+On PubMed, PMC, Europe PMC, ResearchGate, Semantic Scholar and similar sites, clicking the button always goes to the publisher's page first, because the figures, videos and supplements live there.
+
 ## Publishers it has been written against
 
 | Publisher | Notes |
@@ -45,7 +55,7 @@ When a newer version is on GitHub, a yellow **Update available** label appears a
 ## Troubleshooting
 
 - **Red "!" on the button:** the page couldn't be read (for example a `chrome://` page or a PDF). Hover over the button for the reason.
-- **"Could not load it here":** the publisher refused the download from the extension. Use **Open in tab**.
+- **"Could not load it here":** the publisher refused the download. Some sites (science.org) only allow downloads from their own page, so the reader fetches through the article tab, or, when the reader replaced that tab, through a background tab it opens on the article and closes again after 45 seconds idle. If that also fails, use **Open in tab**.
 - **No videos found:** some journals list supplementary files on a separate page. Open that page and click the button there.
 - **.avi files:** Chrome can't play them; the card links to the download.
 
@@ -53,6 +63,8 @@ When a newer version is on GitHub, a yellow **Update available** label appears a
 
 - `extract.js` runs in the article tab and collects metadata, figures, videos and supplementary links.
 - `viewer.html`, `viewer.js`, `viewer.css` build the reader tab.
-- `background.js` handles the toolbar button.
+- `background.js` handles the toolbar button, auto-open, and the jump from PubMed/ResearchGate to the publisher.
+- `detect.js` runs on every page and only reports whether it looks like a journal article (it reads the page's citation tags; nothing is sent anywhere).
+- `options.html`, `options.js`, `theme.js` are the settings page and theme switching.
 - `zip.js` is a small zip reader used to unpack movie zips in the browser.
 - `mammoth.browser.min.js` is [mammoth.js](https://github.com/mwilliamson/mammoth.js) 1.13.0, used to convert .docx files (BSD 2-Clause, see `THIRD_PARTY_NOTICES.md`).

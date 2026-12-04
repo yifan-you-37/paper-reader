@@ -1,21 +1,105 @@
-chrome.action.onClicked.addListener(async (tab) => {
+const DEFAULTS = { theme: 'system', autoOpen: false, autoAggregator: true };
+const settings = () => chrome.storage.sync.get(DEFAULTS);
+const S = chrome.storage.session;
+const norm = u => { try { const x = new URL(u); x.hash = ''; return x.href; } catch (e) { return u; } };
+
+// Sites that list papers but don't host the publisher's figures/videos/supplements.
+const AGGREGATOR = /(^|\.)(pubmed\.ncbi\.nlm\.nih\.gov|ncbi\.nlm\.nih\.gov|pmc\.ncbi\.nlm\.nih\.gov|europepmc\.org|researchgate\.net|semanticscholar\.org|scholar\.archive\.org|scite\.ai|connectedpapers\.com|x-mol\.com|ablesci\.com|dimensions\.ai|ouci\.dntb\.gov\.ua|consensus\.app|elicit\.com)$/i;
+const isAggregator = u => { try { return AGGREGATOR.test(new URL(u).hostname); } catch (e) { return false; } };
+
+function fail(tabId, msg) {
+  chrome.action.setBadgeBackgroundColor({ tabId, color: '#c33' });
+  chrome.action.setBadgeText({ tabId, text: '!' });
+  chrome.action.setTitle({ tabId, title: 'Paper Reader: ' + msg });
+}
+
+// ---------- toolbar button ----------
+chrome.action.onClicked.addListener(tab => handleClick(tab));
+async function handleClick(tab) {
   try {
-    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['extract.js'] });
-    const data = res && res.result;
-    if (!data) throw new Error('nothing found on this page');
-    data.tabId = tab.id;
-    const key = 'a' + Date.now();
-    await chrome.storage.session.set({ [key]: data });
-    // open the tab first, set its header rules, then load the reader so embedded players load under the rules
-    const viewer = await chrome.tabs.create({ url: 'about:blank', index: tab.index + 1, openerTabId: tab.id });
-    await allowEmbeds(viewer.id, data.url);
-    await chrome.tabs.update(viewer.id, { url: chrome.runtime.getURL('viewer.html?k=' + key) });
-  } catch (e) {
-    chrome.action.setBadgeBackgroundColor({ tabId: tab.id, color: '#c33' });
-    chrome.action.setBadgeText({ tabId: tab.id, text: '!' });
-    chrome.action.setTitle({ tabId: tab.id, title: 'Paper Reader could not read this page: ' + e.message });
-  }
+    if (isAggregator(tab.url)) {
+      const doi = await findDoi(tab.id);
+      if (!doi) throw new Error('could not find this paper\'s DOI on the page');
+      const t = await chrome.tabs.create({ url: 'about:blank', index: tab.index + 1, openerTabId: tab.id });
+      await goToPublisher(t.id, doi, 'manual');
+      return;
+    }
+    await openViewer(tab, 'newtab');
+  } catch (e) { fail(tab.id, e.message); }
+}
+
+// ---------- article pages report in (detect.js) ----------
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (msg && msg.type === 'article-page' && sender.tab) onArticlePage(sender.tab).catch(e => fail(sender.tab.id, e.message));
 });
+
+async function onArticlePage(tab) {
+  const id = tab.id, url = norm(tab.url);
+  if ((await S.get('helper:' + id))['helper:' + id]) return;          // our own background tab
+  const pk = 'pending:' + id, pending = (await S.get(pk))[pk];
+  if (pending) {                                                         // we sent this tab here from PubMed etc.
+    if (Date.now() - pending.t > 90000) { await S.remove(pk); return; }
+    if (isAggregator(tab.url)) return;                                   // still on the way
+    await S.remove(pk);
+    const s = await settings();
+    await openViewer(tab, pending.how === 'auto' || s.autoOpen ? 'replace' : 'newtab');
+    return;
+  }
+  const s = await settings();
+  if (!s.autoOpen) return;
+  const gk = 'shown:' + id + ':' + url;
+  if ((await S.get(gk))[gk]) return;                                     // already shown here: back button / Original
+  await S.set({ [gk]: 1 });
+  if (isAggregator(tab.url)) {
+    if (!s.autoAggregator) return;
+    const doi = await findDoi(id);
+    if (doi) await goToPublisher(id, doi, 'auto');
+    return;
+  }
+  await openViewer(tab, 'replace');
+}
+
+// ---------- PubMed / ResearchGate / … → publisher ----------
+async function findDoi(tabId) {
+  const [r] = await chrome.scripting.executeScript({
+    target: { tabId }, func: () => {
+      const m = n => { const e = document.querySelector('meta[name="' + n + '" i], meta[property="' + n + '" i]'); return e ? e.content : ''; };
+      const clean = d => { let x = (d || '').trim().replace(/^(doi:\s*|https?:\/\/(dx\.)?doi\.org\/)/i, ''); try { x = decodeURIComponent(x); } catch (e) { } return x.split(/[?#\s]/)[0].replace(/[.,;)\]]+$/, ''); };
+      for (const n of ['citation_doi', 'dc.identifier', 'prism.doi', 'bepress_citation_doi', 'eprints.doi']) {
+        for (const e of document.querySelectorAll('meta[name="' + n + '" i], meta[property="' + n + '" i]')) {
+          const d = clean(e.content);
+          if (/^10\.\d{4,9}\/\S+$/.test(d)) return d;
+        }
+      }
+      const ld = [...document.querySelectorAll('script[type="application/ld+json"]')].map(s => s.textContent).join(' ').match(/doi\.org\/(10\.\d{4,9}\/[^"\s]+)/i);
+      if (ld) return clean(ld[1]);
+      const a = document.querySelector('a[href*="doi.org/10."]');
+      if (a) return clean(a.href.replace(/^.*doi\.org\//i, ''));
+      const t = (document.body.innerText.match(/\bDOI:?\s*(10\.\d{4,9}\/[^\s"<>]+)/i) || [])[1];
+      return t ? clean(t) : '';
+    }
+  });
+  return r && r.result;
+}
+async function goToPublisher(tabId, doi, how) {
+  await S.set({ ['pending:' + tabId]: { doi, how, t: Date.now() } });
+  await chrome.tabs.update(tabId, { url: 'https://doi.org/' + doi });
+}
+
+// ---------- open the reader ----------
+async function openViewer(tab, mode) {
+  const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['extract.js'] });
+  const data = res && res.result;
+  if (!data) throw new Error('nothing found on this page');
+  data.tabId = mode === 'replace' ? null : tab.id;      // the article tab, used to fetch files some sites block
+  const key = 'a' + Date.now() + '-' + tab.id;
+  await S.set({ [key]: data });
+  let viewerId = tab.id;
+  if (mode === 'replace') await S.set({ ['shown:' + tab.id + ':' + norm(data.url)]: 1 });
+  else viewerId = (await chrome.tabs.create({ url: 'about:blank', index: tab.index + 1, openerTabId: tab.id })).id;
+  await allowEmbeds(viewerId, data.url);
+  await chrome.tabs.update(viewerId, { url: chrome.runtime.getURL('viewer.html?k=' + key) });
+}
 
 // Video players such as Science's Cadmore refuse to be shown inside any page but the publisher's.
 // Inside the reader tab only, drop their "don't embed me" headers and send the article as referrer.
@@ -36,6 +120,10 @@ async function allowEmbeds(viewerTabId, articleUrl) {
   });
   try { await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: rules.map(r => r.id), addRules: rules }); } catch (e) { }
 }
-chrome.tabs.onRemoved.addListener(tabId => {
-  chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [tabId * 2 + 1, tabId * 2 + 2] }).catch(() => {});
+
+chrome.tabs.onRemoved.addListener(async tabId => {
+  chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [tabId * 2 + 1, tabId * 2 + 2] }).catch(() => { });
+  const all = await S.get(null);
+  const drop = Object.keys(all).filter(k => k === 'helper:' + tabId || k === 'pending:' + tabId || k.startsWith('shown:' + tabId + ':'));
+  if (drop.length) S.remove(drop);
 });
