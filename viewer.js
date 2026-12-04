@@ -1,0 +1,273 @@
+(async () => {
+  const $ = (t, cls, txt) => { const e = document.createElement(t); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+  const main = document.getElementById('main'), nav = document.getElementById('nav');
+  const key = new URLSearchParams(location.search).get('k');
+  const store = key ? await chrome.storage.session.get(key) : {};
+  const D = store[key];
+  main.textContent = '';
+  if (!D) { main.append($('p', 'muted', 'This reader tab has expired (Chrome was restarted). Go back to the article and click the Paper Reader button again.')); return; }
+
+  document.title = D.title;
+  const MB = n => (n / 1048576).toFixed(1) + ' MB';
+  const isVid = n => /\.(mp4|m4v|mov|webm|ogv|mkv|avi|mpe?g|wmv)$/i.test(n);
+  const playable = n => /\.(mp4|m4v|mov|webm|ogv)$/i.test(n);
+  const mime = n => /\.(mp4|m4v|mov)$/i.test(n) ? 'video/mp4' : /\.webm$/i.test(n) ? 'video/webm' : /\.pdf$/i.test(n) ? 'application/pdf' : /\.png$/i.test(n) ? 'image/png' : /\.jpe?g$/i.test(n) ? 'image/jpeg' : /\.gif$/i.test(n) ? 'image/gif' : '';
+
+  async function fetchBuf(url, onProgress) {
+    const r = await fetch(url, { credentials: 'include' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const total = +r.headers.get('content-length') || 0, rd = r.body.getReader(), parts = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      parts.push(value); got += value.length;
+      if (onProgress) onProgress(got, total);
+    }
+    return { buf: await new Blob(parts).arrayBuffer(), type: r.headers.get('content-type') || '' };
+  }
+  const progressText = (what, got, total) => what + ': ' + MB(got) + (total ? ' of ' + MB(total) : '');
+
+  // ---------- nav ----------
+  function navLink(id, text) {
+    let a = nav.querySelector('a[data-id="' + id + '"]');
+    if (!a) { a = $('a'); a.dataset.id = id; a.href = '#' + id; nav.append(a); }
+    a.textContent = text;
+  }
+  nav.append($('span', 't', D.title));
+  if (D.abstract.length) navLink('abstract', 'Abstract');
+  navLink('figures', 'Figures (' + D.figures.length + ')');
+  navLink('videos', 'Videos');
+  navLink('supp', 'Supplementary');
+  const orig = $('a', '', 'Original ↗'); orig.href = D.url; orig.target = '_blank'; nav.append(orig);
+
+  // ---------- update check (compares with the manifest on GitHub) ----------
+  (async () => {
+    try {
+      const r = await fetch('https://raw.githubusercontent.com/yifan-you-37/paper-reader/main/manifest.json', { cache: 'no-store' });
+      const latest = (await r.json()).version, cur = chrome.runtime.getManifest().version;
+      const a = latest.split('.').map(Number), b = cur.split('.').map(Number);
+      let newer = false;
+      for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== (b[i] || 0)) { newer = (a[i] || 0) > (b[i] || 0); break; } }
+      if (newer) {
+        const u = $('a', 'update', 'Update available: v' + latest + ' (you have v' + cur + ')');
+        u.href = 'https://github.com/yifan-you-37/paper-reader#updating'; u.target = '_blank';
+        nav.append(u);
+      }
+    } catch (e) { /* offline or GitHub unreachable: skip quietly */ }
+  })();
+
+  // ---------- header ----------
+  const sub = [D.journal, D.date, D.doi ? 'doi:' + D.doi : ''].filter(Boolean).join('  ·  ');
+  if (sub) main.append($('div', 'sub', sub));
+  main.append($('h1', '', D.title));
+  if (D.authors.length) main.append($('div', 'authors', D.authors.join(', ')));
+
+  const section = (title, id) => { const h = $('h2', '', title); h.id = id; main.append(h); return h; };
+
+  // ---------- abstract ----------
+  if (D.abstract.length) {
+    section('Abstract', 'abstract');
+    const box = $('div', 'abstract');
+    D.abstract.forEach(t => box.append($('p', '', t)));
+    main.append(box);
+  }
+
+  // ---------- figures ----------
+  const LABEL = /^((?:fig(?:ure)?|scheme|graphical abstract)\.?\s*[A-Z]?\d*[A-Za-z]?\s*[.:|]?)\s*/i;
+  const figH = section('Figures (' + D.figures.length + ')', 'figures');
+  if (!D.figures.length) main.append($('p', 'empty', 'No figures found on the page.'));
+  D.figures.forEach(f => {
+    const box = $('div', 'fig'), img = $('img');
+    img.src = f.src; img.loading = 'lazy'; img.title = 'Open full size';
+    img.onclick = () => window.open(f.src, '_blank');
+    box.append(img);
+    if (f.cap) {
+      const c = $('div', 'cap'), m = f.cap.match(LABEL);
+      if (m && m[1].trim()) { c.append($('b', '', m[1].trim() + ' ')); c.append(document.createTextNode(f.cap.slice(m[0].length))); }
+      else c.textContent = f.cap;
+      box.append(c);
+    }
+    main.append(box);
+  });
+
+  // ---------- videos ----------
+  const vidH = section('Videos', 'videos');
+  const bar = $('div', 'bar');
+  const all = () => [...document.querySelectorAll('#vgrid video')];
+  [['Play all', v => v.play()], ['Pause all', v => v.pause()],
+   ['All to middle', v => { if (isFinite(v.duration)) v.currentTime = v.duration / 2; }],
+   ['All to start', v => { v.currentTime = 0; }]].forEach(([t, f]) => { const b = $('button', '', t); b.onclick = () => all().forEach(f); bar.append(b); });
+  const grid = $('div', 'grid'); grid.id = 'vgrid';
+  main.append(bar, grid);
+  let vidCount = 0;
+  const countVids = () => { vidH.textContent = 'Videos (' + vidCount + ')'; navLink('videos', 'Videos (' + vidCount + ')'); };
+
+  function videoCard(src, label, name, href) {
+    vidCount++; countVids();
+    const c = $('div', 'card'), v = $('video');
+    v.controls = v.muted = v.loop = v.playsInline = true;
+    v.preload = 'metadata';
+    v.addEventListener('loadedmetadata', () => { if (isFinite(v.duration) && v.duration > 0) v.currentTime = v.duration / 2; }, { once: true });
+    const lbl = $('div', 'lbl');
+    if (label && label !== name) lbl.append($('div', '', label));
+    const a = $('a', '', name); a.href = href || src; a.target = '_blank'; if (src.startsWith('blob:')) a.download = name;
+    lbl.append(a);
+    if (!playable(name) && /\.(avi|wmv|mkv|mpe?g)$/i.test(name)) {
+      const ph = $('div', 'loadcard muted', 'Chrome can\'t play .' + name.split('.').pop() + ' files. Use the link below to download it.');
+      c.append(ph, lbl); grid.append(c);
+      return c;
+    }
+    v.onerror = () => { lbl.append($('div', 'err', 'Could not load this video here. Use the link to open it.')); };
+    v.src = src;
+    c.append(v, lbl); grid.append(c);
+    return c;
+  }
+  function frameCard(src, label) {
+    vidCount++; countVids();
+    const c = $('div', 'card'), fr = $('iframe');
+    fr.src = src; fr.allow = 'fullscreen; encrypted-media'; fr.allowFullscreen = true;
+    c.append(fr, $('div', 'lbl', label));
+    grid.append(c);
+  }
+
+  D.videos.forEach(v => videoCard(v.url, v.label, v.name));
+
+  // Brightcove (Sage): ask the player for its MP4 rendition; fall back to the embedded player.
+  const bcKeys = {};
+  async function brightcove(e) {
+    const holder = $('div', 'card loadcard', 'Loading ' + e.label + '…');
+    grid.append(holder);
+    const embedUrl = 'https://players.brightcove.net/' + e.account + '/' + e.player + '_default/index.html?videoId=' + encodeURIComponent(e.videoId);
+    try {
+      const ck = e.account + '/' + e.player;
+      if (!bcKeys[ck]) bcKeys[ck] = fetch('https://players.brightcove.net/' + ck + '_default/config.json').then(r => r.json()).then(j => j.video_cloud.policy_key);
+      const pk = await bcKeys[ck];
+      const id = /^\d+$/.test(e.videoId) ? e.videoId : 'ref:' + e.videoId.replace(/^ref:/, '');
+      const r = await fetch('https://edge.api.brightcove.com/playback/v1/accounts/' + e.account + '/videos/' + encodeURIComponent(id), { headers: { Accept: 'application/json;pk=' + pk } });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      const mp4 = (j.sources || []).filter(s => s.container === 'MP4' && s.src && s.src.startsWith('https')).sort((a, b) => (b.width || 0) - (a.width || 0));
+      const pick = mp4.find(s => (s.width || 0) <= 1920) || mp4[0];
+      if (!pick) throw new Error('no MP4');
+      holder.remove();
+      videoCard(pick.src, e.label, (j.name || e.label) + '.mp4', pick.src);
+    } catch (err) {
+      holder.remove();
+      frameCard(embedUrl, e.label);
+    }
+  }
+  D.embeds.forEach(e => e.type === 'brightcove' ? brightcove(e) : frameCard(e.src, e.label));
+
+  // ---------- zip support ----------
+  async function openZip(d, statusEl, target) {
+    statusEl.className = 'status';
+    const { buf } = await fetchBuf(d.url, (g, t) => { statusEl.textContent = progressText('Downloading', g, t); });
+    statusEl.textContent = 'Unpacking…';
+    const list = zipList(buf).filter(z => !/\/$/.test(z.name) && !/(^|\/)(__MACOSX\/|\._)/.test(z.name) && !(z.flags & 1));
+    const out = [];
+    for (const en of list) {
+      const blob = await zipExtract(buf, en);
+      out.push({ name: en.name, url: URL.createObjectURL(new Blob([blob], { type: mime(en.name) })), size: en.usize });
+    }
+    statusEl.textContent = '';
+    return out;
+  }
+  const zipIsMedia = d => d.kind === 'zip' && /movie|video|\.MM\.|multimedia/i.test(d.name + ' ' + d.label);
+
+  // movie zips get a loader card in the video grid
+  D.docs.filter(zipIsMedia).forEach(d => {
+    const c = $('div', 'card loadcard');
+    c.append($('div', '', d.label.length > 80 ? 'Supplementary multimedia' : d.label), $('div', 'muted', d.name + (d.size ? ' · ' + d.size : '')));
+    const b = $('button', '', 'Load videos from this zip'), st = $('div', 'status');
+    c.append(b, st);
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const files = await openZip(d, st);
+        const vids = files.filter(f => isVid(f.name));
+        files.filter(f => !isVid(f.name)).forEach(f => { const a = $('a', '', 'Extra file: ' + f.name); a.href = f.url; a.download = f.name.split('/').pop(); c.append(a); });
+        vids.forEach(f => grid.insertBefore(videoCard(f.url, '', f.name.split('/').pop()), c));
+        if (!vids.length) st.textContent = 'No videos inside this zip.';
+        else if (!c.querySelector('a')) c.remove(); else { b.remove(); }
+      } catch (e) {
+        st.className = 'status bad'; st.textContent = 'Could not download (' + e.message + '). ';
+        const a = $('a', '', 'Download the zip instead'); a.href = d.url; st.append(a); b.disabled = false;
+      }
+    };
+    grid.append(c);
+    if (d.size && /KB|MB/.test(d.size) && (parseFloat(d.size) < 80 || /KB/.test(d.size))) b.click();
+  });
+  countVids();
+  if (!D.videos.length && !D.embeds.length && !D.docs.some(zipIsMedia)) {
+    main.insertBefore($('p', 'empty', 'No supplementary videos found on this page. If the journal lists them on a separate supplementary page, open that page and click Paper Reader there.'), bar);
+    bar.remove();
+  }
+
+  // ---------- supplementary documents ----------
+  const docs = D.docs.filter(d => !zipIsMedia(d));
+  section('Supplementary documents (' + docs.length + ')', 'supp');
+  navLink('supp', 'Supplementary (' + docs.length + ')');
+  if (!docs.length) main.append($('p', 'empty', 'No supplementary documents found on this page.'));
+  let autoOpened = false;
+  docs.forEach(d => {
+    const box = $('div', 'doc'), row = $('div', 'row'), body = $('div', 'body');
+    body.hidden = true;
+    const nm = $('div', 'name'); nm.append($('div', '', d.label)); if (d.label !== d.name) nm.append($('small', '', d.name));
+    row.append($('span', 'kind ' + d.kind, d.kind), nm);
+    if (d.size) row.append($('span', 'muted', d.size));
+    const viewable = /^(pdf|docx|zip|png|jpe?g|gif|tiff?|txt|csv)$/.test(d.kind);
+    let loaded = false;
+    const view = $('button', '', 'View');
+    const open = $('a', 'btn', 'Open in tab'); open.href = d.url; open.target = '_blank';
+    if (viewable) row.append(view);
+    row.append(open);
+    box.append(row, body);
+    main.append(box);
+
+    const show = async () => {
+      body.hidden = !body.hidden;
+      view.textContent = body.hidden ? 'View' : 'Hide';
+      if (loaded || body.hidden) return;
+      loaded = true;
+      const st = $('div', 'status'); body.append(st);
+      try {
+        if (d.kind === 'zip') {
+          const files = await openZip(d, st);
+          const ul = $('ul', 'ziplist');
+          files.forEach(f => {
+            const li = $('li'); li.append($('span', '', f.name), $('span', 'muted', MB(f.size)));
+            const a = $('a', 'btn', 'Save'); a.href = f.url; a.download = f.name.split('/').pop();
+            if (/\.(pdf|png|jpe?g|gif|txt|csv)$/i.test(f.name) || playable(f.name)) { const o = $('a', 'btn', 'Open'); o.href = f.url; o.target = '_blank'; li.append(o); }
+            li.append(a); ul.append(li);
+          });
+          body.append(ul);
+          return;
+        }
+        const { buf, type } = await fetchBuf(d.url, (g, t) => { st.textContent = progressText('Downloading', g, t); });
+        st.textContent = '';
+        if (d.kind === 'pdf') {
+          const fr = $('iframe', 'pdf');
+          fr.src = URL.createObjectURL(new Blob([buf], { type: 'application/pdf' }));
+          body.append(fr);
+        } else if (d.kind === 'docx') {
+          st.textContent = 'Converting Word document…';
+          const res = await mammoth.convertToHtml({ arrayBuffer: buf });
+          st.textContent = 'Shown as converted text. Equations and some layout may be missing; use Open in tab to get the original file.';
+          st.className = 'status muted';
+          const div = $('div', 'docview'); div.innerHTML = res.value; body.append(div);
+        } else if (/^(png|jpe?g|gif|tiff?)$/.test(d.kind)) {
+          const img = $('img'); img.style.maxWidth = '100' + '%'; img.src = URL.createObjectURL(new Blob([buf], { type: type || mime(d.name) })); body.append(img);
+        } else {
+          const pre = $('pre'); pre.style.whiteSpace = 'pre-wrap'; pre.textContent = new TextDecoder().decode(buf.slice(0, 2e6)); body.append(pre);
+        }
+      } catch (e) {
+        st.className = 'status bad'; st.textContent = 'Could not load it here (' + e.message + '). Use Open in tab.';
+        if (d.kind === 'pdf') { const fr = $('iframe', 'pdf'); fr.src = d.url; body.append(fr); }
+      }
+    };
+    view.onclick = show;
+    if (!autoOpened && (d.kind === 'pdf' || d.kind === 'docx')) { autoOpened = true; show(); }
+  });
+
+})();
