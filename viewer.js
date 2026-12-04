@@ -13,9 +13,84 @@
   const playable = n => /\.(mp4|m4v|mov|webm|ogv)$/i.test(n);
   const mime = n => /\.(mp4|m4v|mov)$/i.test(n) ? 'video/mp4' : /\.webm$/i.test(n) ? 'video/webm' : /\.pdf$/i.test(n) ? 'application/pdf' : /\.png$/i.test(n) ? 'image/png' : /\.jpe?g$/i.test(n) ? 'image/jpeg' : /\.gif$/i.test(n) ? 'image/gif' : '';
 
-  async function fetchBuf(url, onProgress) {
+
+  // ---------- fetching through the article tab ----------
+  // Some sites (e.g. science.org behind Cloudflare) refuse requests that come from the extension.
+  // The article tab is allowed, so we ask a small script there to download the file and stream it back.
+  function tabFetcher(url, name) {
+    const port = chrome.runtime.connect({ name });
+    (async () => {
+      try {
+        const r = await fetch(url, { credentials: 'include' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const type = r.headers.get('content-type') || '';
+        if (/text\/html/i.test(type)) throw new Error('the site sent a web page instead of the file (login or bot check)');
+        const total = +r.headers.get('content-length') || 0, rd = r.body.getReader();
+        let got = 0, buf = [], bl = 0;
+        const flush = () => {
+          if (!bl) return;
+          const all = new Uint8Array(bl); let o = 0;
+          for (const b of buf) { all.set(b, o); o += b.length; }
+          let s = '';
+          for (let i = 0; i < all.length; i += 0x8000) s += String.fromCharCode.apply(null, all.subarray(i, i + 0x8000));
+          port.postMessage({ chunk: btoa(s), got, total });
+          buf = []; bl = 0;
+        };
+        for (;;) {
+          const { done, value } = await rd.read();
+          if (done) break;
+          buf.push(value); bl += value.length; got += value.length;
+          if (bl >= 2097152) flush();
+        }
+        flush();
+        port.postMessage({ done: true, type });
+      } catch (e) { port.postMessage({ err: e.message }); }
+    })();
+  }
+  const waiters = {};
+  let seq = 0;
+  chrome.runtime.onConnect.addListener(port => {
+    const w = waiters[port.name];
+    if (!w) return;
+    const parts = [];
+    port.onMessage.addListener(m => {
+      if (m.err) { delete waiters[port.name]; w.reject(new Error(m.err)); return; }
+      if (m.chunk) {
+        const bin = atob(m.chunk), u = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+        parts.push(u);
+        if (w.onProgress) w.onProgress(m.got, m.total);
+      }
+      if (m.done) { delete waiters[port.name]; w.resolve(new Blob(parts, { type: m.type })); }
+    });
+    port.onDisconnect.addListener(() => { if (waiters[port.name]) { delete waiters[port.name]; w.reject(new Error('the article tab stopped responding')); } });
+  });
+  let running = 0; const queue = [];
+  const pump = () => { while (running < 2 && queue.length) { const job = queue.shift(); running++; job().finally(() => { running--; pump(); }); } };
+  function fetchViaTab(url, onProgress) {
+    return new Promise((resolve, reject) => {
+      queue.push(async () => {
+        const name = 'pr-' + Date.now() + '-' + (++seq);
+        const done = new Promise((res, rej) => { waiters[name] = { resolve: res, reject: rej, onProgress }; });
+        try {
+          if (!D.tabId) throw new Error('no article tab');
+          await chrome.scripting.executeScript({ target: { tabId: D.tabId }, func: tabFetcher, args: [url, name] });
+        } catch (e) {
+          delete waiters[name];
+          reject(new Error('keep the article tab open (' + e.message + ')'));
+          return;
+        }
+        try { resolve(await done); } catch (e) { reject(e); }
+      });
+      pump();
+    });
+  }
+
+  async function fetchDirect(url, onProgress) {
     const r = await fetch(url, { credentials: 'include' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
+    const type = r.headers.get('content-type') || '';
+    if (/text\/html/i.test(type)) throw new Error('got a web page instead of the file');
     const total = +r.headers.get('content-length') || 0, rd = r.body.getReader(), parts = [];
     let got = 0;
     for (;;) {
@@ -24,7 +99,14 @@
       parts.push(value); got += value.length;
       if (onProgress) onProgress(got, total);
     }
-    return { buf: await new Blob(parts).arrayBuffer(), type: r.headers.get('content-type') || '' };
+    return { buf: await new Blob(parts).arrayBuffer(), type };
+  }
+  async function fetchBuf(url, onProgress) {
+    try { return await fetchDirect(url, onProgress); }
+    catch (e) {
+      const blob = await fetchViaTab(url, onProgress);
+      return { buf: await blob.arrayBuffer(), type: blob.type };
+    }
   }
   const progressText = (what, got, total) => what + ': ' + MB(got) + (total ? ' of ' + MB(total) : '');
 
@@ -80,6 +162,11 @@
   D.figures.forEach(f => {
     const box = $('div', 'fig'), img = $('img');
     img.src = f.src; img.loading = 'lazy'; img.title = 'Open full size';
+    let imgRetried = false;
+    img.onerror = async () => {
+      if (imgRetried) return; imgRetried = true;
+      try { img.src = URL.createObjectURL(await fetchViaTab(f.src)); } catch (e) { img.alt = 'Figure could not be loaded here: ' + e.message; }
+    };
     img.onclick = () => window.open(f.src, '_blank');
     box.append(img);
     if (f.cap) {
@@ -118,7 +205,20 @@
       c.append(ph, lbl); grid.append(c);
       return c;
     }
-    v.onerror = () => { lbl.append($('div', 'err', 'Could not load this video here. Use the link to open it.')); };
+    let retried = src.startsWith('blob:');
+    v.onerror = async () => {
+      if (!retried) {
+        retried = true;
+        const st = $('div', 'status', 'Loading through the article tab…'); lbl.append(st);
+        try {
+          const blob = await fetchViaTab(src, (g, t) => { st.textContent = progressText('Loading through the article tab', g, t); });
+          st.remove();
+          v.src = URL.createObjectURL(new Blob([blob], { type: mime(name) || 'video/mp4' }));
+          return;
+        } catch (e) { st.className = 'status bad'; st.textContent = 'Could not load this video here (' + e.message + '). Use the link to open it.'; return; }
+      }
+      lbl.append($('div', 'err', 'Could not load this video here. Use the link to open it.'));
+    };
     v.src = src;
     c.append(v, lbl); grid.append(c);
     return c;
