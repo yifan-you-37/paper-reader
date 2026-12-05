@@ -1,4 +1,4 @@
-const DEFAULTS = { theme: 'system', autoOpen: false, autoAggregator: true };
+const DEFAULTS = { theme: 'system', autoOpen: false, autoAggregator: true, autoZip: false };
 const settings = () => chrome.storage.sync.get(DEFAULTS);
 const S = chrome.storage.session;
 const norm = u => { try { const x = new URL(u); x.hash = ''; return x.href; } catch (e) { return u; } };

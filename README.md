@@ -6,7 +6,7 @@ A Chrome extension for reading journal articles. Click the toolbar button on an 
 - authors with their affiliations (numbered), corresponding authors (✉, linked to their email when the page gives it), equal contributions (†) and ORCID links
 - the abstract
 - every figure at full size with its caption (click a figure to open the full-resolution image)
-- the supplementary videos in a grid, each paused at its halfway frame, with Play all / Pause all / All to middle / All to start
+- the supplementary videos in a grid (shown before the figures), each paused at its halfway frame, with Play all / Pause all / All to middle / All to start. The first **Play all** starts every video from the beginning; after that it plays from wherever each video is.
 - the supplementary documents: PDFs shown inline, Word (.docx) files converted to readable text, zips unpacked in the browser
 
 Shortcut: **Alt+Shift+R**.
@@ -17,6 +17,7 @@ Click **Settings** in the reader (or right-click the toolbar button → Options)
 
 - **Theme:** follow system, light or dark.
 - **Open the reader automatically:** when you open a journal article, the tab switches to the reader. **Original** in the reader shows the publisher's page in the same tab without switching back, and the back button works as usual.
+- **Load movie zips automatically, whatever their size:** off by default, so zips over 80 MB wait for a click.
 - **Also on PubMed, PMC, ResearchGate and similar sites:** with auto-open on, the tab first goes to the publisher's page (via the paper's DOI) and opens the reader there.
 
 On PubMed, PMC, Europe PMC, ResearchGate, Semantic Scholar and similar sites, clicking the button always goes to the publisher's page first, because the figures, videos and supplements live there.

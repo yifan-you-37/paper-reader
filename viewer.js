@@ -8,6 +8,7 @@
   if (!D) { main.append($('p', 'muted', 'This reader tab has expired (Chrome was restarted). Go back to the article and click the Paper Reader button again.')); return; }
 
   document.title = D.title;
+  const SET = await chrome.storage.sync.get({ autoZip: false });
   const MB = n => (n / 1048576).toFixed(1) + ' MB';
   const isVid = n => /\.(mp4|m4v|mov|webm|ogv|mkv|avi|mpe?g|wmv)$/i.test(n);
   const playable = n => /\.(mp4|m4v|mov|webm|ogv)$/i.test(n);
@@ -148,8 +149,8 @@
   }
   nav.append($('span', 't', D.title));
   if (D.abstract.length) navLink('abstract', 'Abstract');
-  navLink('figures', 'Figures (' + D.figures.length + ')');
   navLink('videos', 'Videos');
+  navLink('figures', 'Figures (' + D.figures.length + ')');
   navLink('supp', 'Supplementary');
   const orig = $('a', '', 'Original'); orig.href = D.url; orig.title = 'Show the publisher\'s page in this tab';
   orig.onclick = async (ev) => {
@@ -258,7 +259,7 @@
   const vidH = section('Videos', 'videos');
   const bar = $('div', 'bar');
   const all = () => [...document.querySelectorAll('#vgrid video')];
-  [['Play all', v => v.play()], ['Pause all', v => v.pause()],
+  [['Play all', v => { if (v.dataset.autoMid === '1') { v.dataset.playAll = '1'; v.currentTime = 0; delete v.dataset.playAll; } v.play(); }], ['Pause all', v => v.pause()],
    ['All to middle', v => { if (isFinite(v.duration)) v.currentTime = v.duration / 2; }],
    ['All to start', v => { v.currentTime = 0; }]].forEach(([t, f]) => { const b = $('button', '', t); b.onclick = () => all().forEach(f); bar.append(b); });
   const grid = $('div', 'grid'); grid.id = 'vgrid';
@@ -271,7 +272,12 @@
     const c = $('div', 'card'), v = $('video');
     v.controls = v.muted = v.loop = v.playsInline = true;
     v.preload = 'metadata';
-    v.addEventListener('loadedmetadata', () => { if (isFinite(v.duration) && v.duration > 0) v.currentTime = v.duration / 2; }, { once: true });
+    v.addEventListener('loadedmetadata', () => {
+      if (isFinite(v.duration) && v.duration > 0) { v.dataset.autoMid = 'pending'; v.currentTime = v.duration / 2; }
+    }, { once: true });
+    // autoMid = '1' while the video still sits at the halfway frame we chose; any later seek or play clears it
+    v.addEventListener('seeked', () => { if (v.dataset.autoMid === 'pending') v.dataset.autoMid = '1'; else delete v.dataset.autoMid; });
+    v.addEventListener('play', () => { if (v.dataset.autoMid === '1' && !v.dataset.playAll) delete v.dataset.autoMid; });
     const lbl = $('div', 'lbl');
     if (label && label !== name) lbl.append($('div', '', label));
     const a = $('a', '', name); a.href = href || src; a.target = '_blank'; if (src.startsWith('blob:')) a.download = name;
@@ -395,13 +401,18 @@
       }
     };
     grid.append(c);
-    if (d.size && /KB|MB/.test(d.size) && (parseFloat(d.size) < 80 || /KB/.test(d.size))) b.click();
+    if (SET.autoZip || (d.size && /KB|MB/.test(d.size) && (parseFloat(d.size) < 80 || /KB/.test(d.size)))) b.click();
   });
   countVids();
   if (!D.videos.length && !D.embeds.length && !D.docs.some(zipIsMedia)) {
     main.insertBefore($('p', 'empty', 'No supplementary videos found on this page. If the journal lists them on a separate supplementary page, open that page and click Paper Reader there.'), bar);
     bar.remove();
   }
+
+  // Videos come before Figures on the page
+  const figNodes = [];
+  for (let n = figH; n && n !== vidH; n = n.nextSibling) figNodes.push(n);
+  figNodes.forEach(n => main.append(n));
 
   // ---------- supplementary documents ----------
   const docs = D.docs.filter(d => !zipIsMedia(d));

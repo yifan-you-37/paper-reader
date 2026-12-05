@@ -1,4 +1,4 @@
-const DEFAULTS = { theme: 'system', autoOpen: false, autoAggregator: true };
+const DEFAULTS = { theme: 'system', autoOpen: false, autoAggregator: true, autoZip: false };
 const saved = document.getElementById('saved');
 let t;
 const flash = () => { saved.textContent = 'Saved'; clearTimeout(t); t = setTimeout(() => { saved.textContent = ''; }, 1500); };
@@ -15,4 +15,7 @@ chrome.storage.sync.get(DEFAULTS).then(s => {
   sync();
   auto.onchange = () => { sync(); chrome.storage.sync.set({ autoOpen: auto.checked }).then(flash); };
   agg.onchange = () => { chrome.storage.sync.set({ autoAggregator: agg.checked }).then(flash); };
+  const zip = document.getElementById('autoZip');
+  zip.checked = s.autoZip;
+  zip.onchange = () => { chrome.storage.sync.set({ autoZip: zip.checked }).then(flash); };
 });
