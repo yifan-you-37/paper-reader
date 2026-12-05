@@ -53,32 +53,6 @@
   <div id="flash" hidden></div>
 </section>
 
-<dialog id="optDlg">
-  <form method="dialog" id="optForm">
-    <h3>Feed settings</h3>
-    <fieldset><legend>Reading</legend>
-      <label class="chk"><input type="checkbox" name="autoRead"> Mark an article read when I open it</label>
-      <label class="num">Refresh feeds every <input type="number" name="refreshMin"> minutes</label>
-    </fieldset>
-    <fieldset><legend>Left column</legend>
-      <label class="chk"><input type="checkbox" name="showUnreadCounts"> Show unread counts next to the feeds</label>
-      <label class="chk"><input type="checkbox" name="showArchiveCount"> Show the number of archived articles</label>
-      <p class="muted small">Add, hide, rename and reorder feeds in <b>Manage feeds</b>.</p>
-    </fieldset>
-    <fieldset><legend>Memory and loading</legend>
-      <label class="num">Keep the last <input type="number" name="keepLoaded"> articles loaded <span class="muted">(videos and all; older ones are unloaded)</span></label>
-      <label class="num">Read ahead <input type="number" name="prefetch"> articles <span class="muted">(0 = only the one you open)</span></label>
-      <label class="num">Read up to <input type="number" name="parallel"> publisher pages at once</label>
-      <label class="num">Remember details of the last <input type="number" name="snapshots"> articles <span class="muted">(reopen instantly)</span></label>
-      <label class="chk"><input type="checkbox" name="showMemory"> Show the Memory box</label>
-    </fieldset>
-    <fieldset><legend>Old articles</legend>
-      <label class="num">Keep up to <input type="number" name="keepUnread"> unread articles per feed after they drop off the feed, for <input type="number" name="keepDays"> days</label>
-      <p class="muted small">Starred and archived articles are always kept.</p>
-    </fieldset>
-    <div class="dlgbtns"><a id="chromeSettings">Reader settings (theme, videos…)</a> <span class="gap"></span> <button type="button" id="optDefaults">Defaults</button> <button value="cancel">Cancel</button> <button value="save">Save</button></div>
-  </form>
-</dialog>
 
 <dialog id="helpDlg">
   <form method="dialog">

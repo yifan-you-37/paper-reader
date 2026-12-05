@@ -118,7 +118,7 @@ Nothing is saved to your disk unless you click a download or Save link. Videos, 
 
 ## Library proxy
 
-Settings → **Library proxy** (on by default, Berkeley's prefix `https://libproxy.berkeley.edu/login?qurl=`). Articles opened from Paper Feeds, the publisher button and the background reads go through the prefix, so they open with your library access; open-access sites and DOI prefixes in the "don't use the proxy for" list (arXiv, PMC, MDPI, Frontiers, PLOS, …) open directly. You can change the prefix for another library's EZproxy.
+Settings › **Library proxy** tab (on by default, Berkeley's prefix `https://libproxy.berkeley.edu/login?qurl=`). Articles opened from Paper Feeds, the publisher button and the background reads go through the prefix, so they open with your library access; open-access sites and DOI prefixes in the "don't use the proxy for" list (arXiv, PMC, MDPI, Frontiers, PLOS, …) open directly. You can change the prefix for another library's EZproxy.
 
 Sign-in is never done for you and never happens out of sight. When Paper Feeds opens it checks whether you're signed in to the proxy; if not, or if a background read lands on the sign-in page, reads pause, a red **Library sign-in needed** banner appears (and a red **!** on the toolbar icon), and **Sign in** opens the sign-in page in a normal tab. Once you're through, that tab closes, you're back in Paper Feeds, and the waiting articles are read.
 
@@ -128,4 +128,13 @@ Paper Feeds reads articles in an invisible frame first. Only when that can't wor
 
 ## Reader layout
 
-Settings → **Reader layout**: hide the **Videos** section if you don't need it (movie zips are then listed with the other supplementary files), and show **figures and tables together** in the order they appear in the paper (the default) or in separate Figures and Tables sections.
+Settings › Reader › **Reader layout**: hide the **Videos** section if you don't need it (movie zips are then listed with the other supplementary files), and show **figures and tables together** in the order they appear in the paper (the default) or in separate Figures and Tables sections.
+
+## Settings
+
+One page with four tabs (the reader's **Settings** link opens it on Reader; **Manage feeds** and ⚙ in Paper Feeds open it on Feeds):
+
+- **Reader**: theme, opening articles automatically, reader layout (videos, figures and tables together or apart), video options.
+- **Feeds**: your feeds (order, names, show/hide), adding feeds and feed lists, and the Paper Feeds page itself (refresh, unread counts, read-ahead, memory, old articles).
+- **Zotero**: Zotero collections and the WebDAV login for your own PDFs.
+- **Library proxy**: the proxy prefix and the sites that skip it.

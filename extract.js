@@ -372,6 +372,21 @@
     return c.outerHTML;
   };
   const tables = [], seenTab = new Set(), tabEls = [];
+  // one footnote per line: list items, paragraphs or footnote blocks if there are several, else the whole text
+  const noteLines = el => {
+    for (const sel of ['li', '[role=doc-footnote], .fn, .footnote, [class*=footnote__], [id^=tblfn], [id^=tfn]', '[role=paragraph], p', ':scope > div']) {
+      const xs = [...el.querySelectorAll(sel)].filter(x => !x.parentElement.closest(sel) || x.parentElement === el);
+      if (xs.length > 1) {
+        const out = xs.map(textOf).filter(Boolean);
+        const lab = el.querySelector('[role=doc-footnote] > .label');        // one labelled footnote in several paragraphs
+        if (lab && out.length && !out[0].startsWith(clean(lab.textContent))) out[0] = clean(lab.textContent) + ' ' + out[0];
+        return out;
+      }
+    }
+    const parts = el.innerHTML.split(/<br\s*\/?>/i);
+    if (parts.length > 1) return parts.map(h => { const d = document.createElement('div'); d.innerHTML = h; return clean(d.textContent); }).filter(Boolean);
+    const t = textOf(el); return t ? [t] : [];
+  };
   const capOf = box => {
     const el = box.querySelector('.table-wrap-title, .captions, header.article-table-caption, figcaption .caption, :scope > .caption, .table-label, [data-test=table-caption], .c-article-table b, figcaption, caption') ||
       [...box.querySelectorAll('p')].find(p => p.querySelector('b[id$=-label], b') && /^\s*(table|box)\b/i.test(p.textContent));
@@ -386,7 +401,7 @@
     const m = cap.match(/^((?:table|box|tab\.)\s*[A-Z]?\d*[A-Z]?(?:\.\d+)?)\s*[.:—–-]*\s*/i);
     if (!m && !tbls.some(t => t.querySelector('caption'))) return;            // not a numbered table (layout, peer review list…)
     const label = m ? clean(m[1]) : '', rest = m ? cap.slice(m[0].length) : cap;
-    const notes = [...box.querySelectorAll('.notes, .table-wrap-foot, [class*=table-foot], .c-article-table-footer, .legend, .tableFooter')].filter(n => !n.parentElement.closest('.notes, .table-wrap-foot, [class*=table-foot]')).map(textOf).filter(Boolean);
+    const notes = [...box.querySelectorAll('.notes, .table-wrap-foot, [class*=table-foot], .c-article-table-footer, .legend, .tableFooter')].filter(n => !n.parentElement.closest('.notes, .table-wrap-foot, [class*=table-foot]')).flatMap(noteLines);
     const remote = box.querySelector('a[href*="/tables/"]');
     let html = tbls.filter(t => clean(t.textContent).length > 0).map(cleanTable).join('');
     let img = '';

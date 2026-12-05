@@ -4,6 +4,18 @@ let t;
 const flash = () => { saved.textContent = 'Saved'; clearTimeout(t); t = setTimeout(() => { saved.textContent = ''; }, 1500); };
 document.getElementById('ver').textContent = chrome.runtime.getManifest().version;
 
+// tabs: #reader, #feeds, #zotero, #proxy
+const TABS = ['reader', 'feeds', 'zotero', 'proxy'];
+function showTab(t) {
+  if (!TABS.includes(t)) t = 'reader';
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  document.querySelectorAll('.panel').forEach(p => { p.hidden = p.dataset.panel !== t; });
+  if (location.hash !== '#' + t) history.replaceState(null, '', '#' + t);
+}
+document.querySelectorAll('.tabs button').forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
+addEventListener('hashchange', () => showTab(location.hash.slice(1)));
+showTab(location.hash.slice(1));
+
 chrome.storage.sync.get(DEFAULTS).then(s => {
   document.querySelectorAll('input[name=theme]').forEach(r => {
     r.checked = r.value === s.theme;
@@ -45,3 +57,22 @@ chrome.storage.sync.get({ showVideos: true, figTables: 'together' }).then(s => {
     r.onchange = () => chrome.storage.sync.set({ figTables: r.value }).then(flash);
   });
 });
+
+// Paper Feeds page (kept with the page's other settings in chrome.storage.local "feedOpts")
+(async () => {
+  const D = FeedLib.FEED_OPTS, LIM = FeedLib.FEED_LIMITS;
+  const fields = [...document.querySelectorAll('[data-fo]')];
+  const cur = async () => Object.assign({}, D, (await chrome.storage.local.get({ feedOpts: {} })).feedOpts);
+  const paint = o => fields.forEach(i => { const k = i.dataset.fo; if (i.type === 'checkbox') i.checked = !!o[k]; else { i.value = o[k]; if (LIM[k]) { i.min = LIM[k][0]; i.max = LIM[k][1]; } } });
+  paint(await cur());
+  fields.forEach(i => { i.onchange = async () => {
+    const o = await cur(), k = i.dataset.fo;
+    if (i.type === 'checkbox') o[k] = i.checked;
+    else { const v = Math.round(+i.value); if (isNaN(v)) { i.value = o[k]; return; } o[k] = LIM[k] ? Math.max(LIM[k][0], Math.min(LIM[k][1], v)) : v; i.value = o[k]; }
+    await chrome.storage.local.set({ feedOpts: o }); flash();
+  }; });
+  document.getElementById('foDefaults').onclick = async () => {
+    const o = await cur(); for (const k in D) if (!['sort', 'unreadOnly'].includes(k)) o[k] = D[k];
+    await chrome.storage.local.set({ feedOpts: o }); paint(o); flash();
+  };
+})();

@@ -7,24 +7,10 @@
 
   // No built-in feeds: the addresses carry a private token, and this code is public. They are kept in chrome.storage.local.
   const DEFAULT_FEEDS = [];
-  // Settings of this page (⚙ in the left column), kept in chrome.storage.local
-  const OPTS = {
-    keepLoaded: 3,     // articles kept fully loaded (videos and all); older ones are unloaded
-    prefetch: 2,       // articles read ahead in the background
-    parallel: 2,       // publisher pages read at the same time
-    snapshots: 40,     // article details kept for instant reopening
-    keepUnread: 300,   // unread articles kept per feed after they leave the feed …
-    keepDays: 90,      // … for this many days
-    refreshMin: 15,
-    autoRead: true,    // opening an article marks it read
-    showMemory: true,
-    sort: 'new',
-    unreadOnly: false,
-    showUnreadCounts: true,    // unread numbers next to the feeds (and in the tab title)
-    showArchiveCount: true,    // how many articles are in Archive
-  };
+  // Settings of this page (Settings › Feeds), kept in chrome.storage.local "feedOpts"
+  const OPTS = FeedLib.FEED_OPTS;
   const O = Object.assign({}, OPTS);
-  const LIMITS = { keepLoaded: [1, 10], prefetch: [0, 6], parallel: [1, 4], snapshots: [10, 200], keepUnread: [0, 2000], keepDays: [1, 365], refreshMin: [5, 240] };
+  const LIMITS = FeedLib.FEED_LIMITS;
 
   // sources: what you entered (feed addresses, or feed directories like robofeed's feeds.json / an OPML file);
   // feedUrls: the feeds they come to. dirs: the directories' last copy.
@@ -704,7 +690,15 @@
   };
   document.addEventListener('click', linkClick, true);
   document.addEventListener('auxclick', linkClick, true);
-  function openManage() { chrome.tabs.create({ url: chrome.runtime.getURL('manage.html') }); }
+  function openManage() { openSettingsTab('feeds'); }
+  // Settings is one page with tabs: reuse an open Settings tab
+  async function openSettingsTab(tab) {
+    const base = chrome.runtime.getURL('options.html');
+    const [t] = await chrome.tabs.query({ url: base + '*' });
+    if (t) { await chrome.tabs.update(t.id, { url: base + '#' + tab, active: true }); chrome.windows.update(t.windowId, { focused: true }).catch(() => { }); }
+    else chrome.tabs.create({ url: base + '#' + tab });
+  }
+
   byId('editFeeds').onclick = openManage;
   byId('helpBtn').onclick = () => byId('helpDlg').showModal();
 
@@ -730,28 +724,13 @@
 
   // ---------- settings of this page ----------
   const saveOpts = () => L.set({ feedOpts: O });
-  function openSettings() {
-    const f = byId('optForm');
-    for (const k in LIMITS) { const i = f.elements[k]; i.min = LIMITS[k][0]; i.max = LIMITS[k][1]; i.value = O[k]; }
-    f.elements.autoRead.checked = O.autoRead; f.elements.showMemory.checked = O.showMemory;
-    f.elements.showUnreadCounts.checked = O.showUnreadCounts; f.elements.showArchiveCount.checked = O.showArchiveCount;
-    byId('optDlg').showModal();
-  }
-  byId('optDlg').addEventListener('close', () => {
-    if (byId('optDlg').returnValue !== 'save') return;
-    const f = byId('optForm');
-    for (const k in LIMITS) { const v = Math.round(+f.elements[k].value); if (!isNaN(v)) O[k] = Math.max(LIMITS[k][0], Math.min(LIMITS[k][1], v)); }
-    O.autoRead = f.elements.autoRead.checked; O.showMemory = f.elements.showMemory.checked;
-    O.showUnreadCounts = f.elements.showUnreadCounts.checked; O.showArchiveCount = f.elements.showArchiveCount.checked;
-    saveOpts(); applyOpts(); trimSlots(); pump(); renderFeeds();
+  function openSettings() { openSettingsTab('feeds'); }
+  chrome.storage.onChanged.addListener((ch, area) => {      // changed in Settings › Feeds
+    if (area !== 'local' || !ch.feedOpts || !ch.feedOpts.newValue) return;
+    const n = ch.feedOpts.newValue;
+    if (JSON.stringify(Object.assign({}, O, n)) === JSON.stringify(O)) return;
+    Object.assign(O, n); applyOpts(); trimSlots(); pump(); renderFeeds(); renderList();
   });
-  byId('optDefaults').onclick = () => {
-    const f = byId('optForm');
-    for (const k in LIMITS) f.elements[k].value = OPTS[k];
-    f.elements.autoRead.checked = OPTS.autoRead; f.elements.showMemory.checked = OPTS.showMemory;
-    f.elements.showUnreadCounts.checked = OPTS.showUnreadCounts; f.elements.showArchiveCount.checked = OPTS.showArchiveCount;
-  };
-  byId('chromeSettings').onclick = () => chrome.runtime.openOptionsPage();
   let refreshTimer = null;
   function applyOpts() {
     byId('mem').hidden = !O.showMemory;
@@ -775,9 +754,9 @@
     box.textContent = '';
     const row = (k, v, tip) => { const r = $('div', 'mrow'); r.append($('span', '', k), $('b', '', v)); if (tip) r.title = tip; box.append(r); return r; };
     const head = $('div', 'mhead', 'Memory');
-    const x = $('a', 'mx', '×'); x.title = 'Hide (turn it back on in ⚙ Settings)'; x.onclick = () => { O.showMemory = false; saveOpts(); applyOpts(); };
+    const x = $('a', 'mx', '×'); x.title = 'Hide (turn it back on in Settings › Feeds)'; x.onclick = () => { O.showMemory = false; saveOpts(); applyOpts(); };
     head.append(x); box.append(head);
-    row('Articles open', slots.length + ' of ' + O.keepLoaded + ' · ' + videos + ' video' + (videos === 1 ? '' : 's'), 'Only the last ' + O.keepLoaded + ' articles you opened stay loaded (⚙ Settings)');
+    row('Articles open', slots.length + ' of ' + O.keepLoaded + ' · ' + videos + ' video' + (videos === 1 ? '' : 's'), 'Only the last ' + O.keepLoaded + ' articles you opened stay loaded (Settings › Feeds)');
     row('Files in memory', MBs(files), 'Videos unpacked from zips, PDFs and figures the open articles are holding');
     if (heap) row('Page scripts', MBs(heap), 'JavaScript memory of this page (Chrome\'s rounded figure)');
     row('Saved', MBs(loc + ses), 'Feeds (' + nArt + ' articles), stars, archive and read marks: ' + MBs(loc) + '; article details: ' + MBs(ses));

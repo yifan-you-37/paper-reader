@@ -2,14 +2,23 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Paper Reader settings</title>
+<title>Settings · Paper Reader</title>
 <script src="theme.js"></script>
 <link rel="stylesheet" href="viewer.css">
+<link rel="stylesheet" href="manage.css">
 </head>
-<body>
-<main class="settings">
-  <h1>Paper Reader settings</h1>
+<body class="setpage">
+<main>
+  <div class="top"><h1>Settings</h1><a href="feeds.html" id="toFeeds">Paper Feeds →</a></div>
+  <nav class="tabs" role="tablist">
+    <button data-tab="reader" role="tab">Reader</button>
+    <button data-tab="feeds" role="tab">Feeds</button>
+    <button data-tab="zotero" role="tab">Zotero</button>
+    <button data-tab="proxy" role="tab">Library proxy</button>
+  </nav>
+  <p class="muted small">Changes are saved right away; open Paper Feeds and reader tabs pick them up.</p>
 
+  <div class="panel settings" data-panel="reader">
   <fieldset>
     <legend>Theme</legend>
     <label><input type="radio" name="theme" value="system"><span>Follow system<small>Light or dark to match your Mac's appearance setting.</small></span></label>
@@ -27,15 +36,6 @@
       <small>The publisher's page stays open in the tab behind it, and blocked files are fetched through that tab.</small></span></label>
     <label class="indent"><input type="checkbox" id="autoAggregator"><span>Also when the paper is on PubMed, PMC, ResearchGate and similar sites
       <small>Goes to the publisher's page first and opens the reader there.</small></span></label>
-  </fieldset>
-
-  <fieldset>
-    <legend>Library proxy</legend>
-    <label><input type="checkbox" id="proxyOn"><span>Open paywalled articles through the library proxy
-      <small>Articles from Paper Feeds, the publisher button and the background reads go through this prefix, so they open with your library access. You sign in once per browser session; if a read needs it, Paper Feeds asks you.</small></span></label>
-    <div class="indent field"><span>Proxy prefix</span><input type="text" id="proxyPrefix" spellcheck="false" placeholder="https://libproxy.berkeley.edu/login?qurl="></div>
-    <div class="indent field"><span>Don't use the proxy for <small>(sites, or DOI prefixes such as 10.3390; one per line)</small></span><textarea id="proxySkip" rows="6" spellcheck="false"></textarea>
-      <button type="button" id="proxySkipReset">Reset to the default list</button></div>
   </fieldset>
 
   <fieldset>
@@ -60,11 +60,101 @@
     <legend>PubMed, PMC, ResearchGate and similar sites</legend>
     <p class="muted" style="margin:4px 0">When you click Paper Reader on these sites, it finds the paper's DOI, opens the publisher's page and runs there, because the figures, videos and supplements live on the publisher's site.</p>
   </fieldset>
+  </div>
+
+  <div class="panel manage" data-panel="feeds">
+  <section>
+    <h2>Your feeds</h2>
+    <p class="muted small">Drag <span class="grip">⠿</span> to reorder. Untick a feed to hide it from Paper Feeds (it stops loading too). Type a new name to rename it; clear it to go back to the feed's own title.</p>
+    <div id="feedList"></div>
+    <p class="small"><a id="resetOrder" hidden>Back to the order of the lists below</a></p>
+  </section>
+  <section>
+    <h2>Add feeds</h2>
+    <p class="muted small">A feed (RSS or Atom), or a list of feeds: robofeed's <code>feeds.json</code> or an OPML file. Feeds in a list are added, renamed and removed as the list changes.</p>
+    <form id="addForm" class="row">
+      <input id="addUrl" type="url" placeholder="https://…" spellcheck="false" required>
+      <button>Add</button>
+    </form>
+    <div id="addMsg" class="small muted"></div>
+    <ul id="sources"></ul>
+  </section>
+
+  <section class="settings">
+    <h2>Paper Feeds page</h2>
+    <fieldset><legend>Reading</legend>
+      <label><input type="checkbox" data-fo="autoRead"><span>Mark an article read when I open it</span></label>
+      <label><span>Refresh feeds every <input type="number" data-fo="refreshMin" class="num"> minutes</span></label>
+    </fieldset>
+    <fieldset><legend>Left column</legend>
+      <label><input type="checkbox" data-fo="showUnreadCounts"><span>Show unread counts next to the feeds</span></label>
+      <label><input type="checkbox" data-fo="showArchiveCount"><span>Show the number of archived articles</span></label>
+    </fieldset>
+    <fieldset><legend>Memory and loading</legend>
+      <label><span>Keep the last <input type="number" data-fo="keepLoaded" class="num"> articles loaded <small>Videos and all; older ones are unloaded.</small></span></label>
+      <label><span>Read ahead <input type="number" data-fo="prefetch" class="num"> articles <small>0 = only the one you open.</small></span></label>
+      <label><span>Read up to <input type="number" data-fo="parallel" class="num"> publisher pages at once</span></label>
+      <label><span>Remember details of the last <input type="number" data-fo="snapshots" class="num"> articles <small>They reopen instantly.</small></span></label>
+      <label><input type="checkbox" data-fo="showMemory"><span>Show the Memory box</span></label>
+    </fieldset>
+    <fieldset><legend>Old articles</legend>
+      <label><span>Keep up to <input type="number" data-fo="keepUnread" class="num"> unread articles per feed after they drop off the feed, for <input type="number" data-fo="keepDays" class="num"> days
+        <small>Starred and archived articles are always kept.</small></span></label>
+    </fieldset>
+    <button type="button" id="foDefaults">Back to the defaults</button>
+  </section>
+  </div>
+
+  <div class="panel manage" data-panel="zotero">
+  <section>
+    <h2>Zotero collections</h2>
+    <p class="muted small">Papers in a collection show up as a feed, newest additions first, and new ones appear at the next refresh.
+      Your key stays in this browser. Create a read-only key at <a href="https://www.zotero.org/settings/keys/new" target="_blank">zotero.org › Settings › Security</a>.</p>
+    <form id="zForm" class="row">
+      <input id="zKey" type="password" placeholder="Zotero API key" autocomplete="off" spellcheck="false">
+      <button id="zConnect">Connect</button>
+      <button type="button" id="zForget" hidden>Disconnect</button>
+    </form>
+    <div id="zMsg" class="small muted"></div>
+    <div id="zTree"></div>
+  </section>
+  <section>
+    <h2>Your PDFs (Zotero file storage)</h2>
+    <p class="muted small">If Zotero syncs your files to WebDAV (Zotero › Settings › Sync › File Syncing), Paper Feeds can open your own PDF of a Zotero paper.
+      The login stays in this browser.</p>
+    <form id="dForm">
+      <label>Storage
+        <select id="dRegion">
+          <option value="us">pCloud (US) · webdav.pcloud.com</option>
+          <option value="eu">pCloud (EU) · ewebdav.pcloud.com</option>
+          <option value="custom">Other WebDAV address…</option>
+        </select>
+      </label>
+      <label id="dUrlRow" hidden>Address <input id="dUrl" type="url" placeholder="the address in Zotero's sync settings" spellcheck="false"></label>
+      <label>Username <input id="dUser" autocomplete="off" spellcheck="false" placeholder="your pCloud email"></label>
+      <label>Password <input id="dPass" type="password" autocomplete="off"></label>
+      <div class="row"><button>Save and test</button> <button type="button" id="dForget">Forget</button> <span id="dMsg" class="small muted"></span></div>
+    </form>
+  </section>
+  </div>
+
+  <div class="panel settings" data-panel="proxy">
+  <fieldset>
+    <legend>Library proxy</legend>
+    <label><input type="checkbox" id="proxyOn"><span>Open paywalled articles through the library proxy
+      <small>Articles from Paper Feeds, the publisher button and the background reads go through this prefix, so they open with your library access. You sign in once per browser session; if a read needs it, Paper Feeds asks you.</small></span></label>
+    <div class="indent field"><span>Proxy prefix</span><input type="text" id="proxyPrefix" spellcheck="false" placeholder="https://libproxy.berkeley.edu/login?qurl="></div>
+    <div class="indent field"><span>Don't use the proxy for <small>(sites, or DOI prefixes such as 10.3390; one per line)</small></span><textarea id="proxySkip" rows="6" spellcheck="false"></textarea>
+      <button type="button" id="proxySkipReset">Reset to the default list</button></div>
+  </fieldset>
+  </div>
 
   <div class="saved" id="saved"></div>
-  <p class="muted" style="font-size:13px">Version <span id="ver"></span> · <a href="feeds.html" target="_blank">Paper feeds</a> · <a href="manage.html" target="_blank">Manage feeds</a> · <a href="https://github.com/yifan-you-37/paper-reader" target="_blank">GitHub</a></p>
+  <p class="muted small">Version <span id="ver"></span> · <a href="https://github.com/yifan-you-37/paper-reader" target="_blank">GitHub</a></p>
 </main>
+<script src="zip.js"></script>
 <script src="feedlib.js"></script>
 <script src="options.js"></script>
+<script src="manage.js"></script>
 </body>
 </html>

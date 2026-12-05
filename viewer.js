@@ -213,6 +213,13 @@
     await chrome.tabs.update(t.id, { url });
     return t;
   }
+  // Settings is one page with tabs: reuse an open Settings tab
+  async function openSettingsTab(tab) {
+    const base = chrome.runtime.getURL('options.html');
+    const [t] = await chrome.tabs.query({ url: base + '*' });
+    if (t) { await chrome.tabs.update(t.id, { url: base + '#' + tab, active: true }); chrome.windows.update(t.windowId, { focused: true }).catch(() => { }); }
+    else chrome.tabs.create({ url: base + '#' + tab });
+  }
   async function helperWindowTab() {
     if (!helperP) helperP = (async () => {
       // a background tab, tucked into a collapsed "Paper Reader" group, so no window pops up
@@ -393,7 +400,7 @@
     busyEl.textContent = parts.length ? 'Still loading: ' + parts.join(', ') : '';
   }, 600);
   if (!EMBED) { const fd = $('a', '', 'Feeds'); fd.href = chrome.runtime.getURL('feeds.html'); fd.title = 'Your journal feeds'; nav.append(fd); }
-  const gear = $('a', '', 'Settings'); gear.onclick = () => chrome.runtime.openOptionsPage(); nav.append(gear);
+  const gear = $('a', '', 'Settings'); gear.onclick = () => openSettingsTab('reader'); nav.append(gear);
 
   // ---------- update check (compares with the manifest on GitHub) ----------
   (async () => {
@@ -512,7 +519,8 @@
     const box = doc.querySelector('.c-article-table-container, [data-container-section=table], .c-article-section__content table') || doc.querySelector('main') || doc.body;
     const tbls = [...box.querySelectorAll('table')];
     if (!tbls.length) throw new Error('no table on that page');
-    const notes = [...doc.querySelectorAll('.c-article-table-footer')].map(n => n.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const tx = n => n.textContent.replace(/\s+/g, ' ').trim();
+    const notes = [...doc.querySelectorAll('.c-article-table-footer')].flatMap(n => { let li = n.querySelectorAll('li'); if (li.length < 2) li = n.querySelectorAll('p'); return (li.length > 1 ? [...li] : [n]).map(tx); }).filter(Boolean);
     return { html: tbls.map(t => t.outerHTML).join(''), notes };
   }
   function tblBox(t) {

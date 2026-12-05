@@ -39,6 +39,24 @@ const FeedLib = (() => {
   const visibleFeeds = st => allFeeds(st).filter(u => !(st.hiddenFeeds || {})[u]);
   const isZotero = id => /^zotero:/.test(id);
 
+  // ---------- Paper Feeds page settings (Settings › Feeds) ----------
+  const FEED_OPTS = {
+    keepLoaded: 3,     // articles kept fully loaded (videos and all); older ones are unloaded
+    prefetch: 2,       // articles read ahead in the background
+    parallel: 2,       // publisher pages read at the same time
+    snapshots: 40,     // article details kept for instant reopening
+    keepUnread: 300,   // unread articles kept per feed after they leave the feed …
+    keepDays: 90,      // … for this many days
+    refreshMin: 15,
+    autoRead: true,    // opening an article marks it read
+    showMemory: true,
+    sort: 'new',
+    unreadOnly: false,
+    showUnreadCounts: true,    // unread numbers next to the feeds (and in the tab title)
+    showArchiveCount: true,    // how many articles are in Archive
+  };
+  const FEED_LIMITS = { keepLoaded: [1, 10], prefetch: [0, 6], parallel: [1, 4], snapshots: [10, 200], keepUnread: [0, 2000], keepDays: [1, 365], refreshMin: [5, 240] };
+
   // ---------- library proxy (EZproxy-style prefix) ----------
   const PROXY_SKIP = ['arxiv.org', 'biorxiv.org', 'medrxiv.org', 'ncbi.nlm.nih.gov', 'europepmc.org', 'mdpi.com', 'frontiersin.org',
     'plos.org', 'elifesciences.org', 'peerj.com', 'hindawi.com', 'zenodo.org', 'osf.io', 'github.com', 'researchgate.net',
@@ -314,6 +332,6 @@ const FeedLib = (() => {
   const CONFIG_KEYS = ['feedUrls', 'feedOrder', 'hiddenFeeds', 'feedNames', 'zotero', 'webdav'];
 
   return { looksDir, parseDir, fetchDir, allFeeds, visibleFeeds, isZotero, checkKey, collections, descendants, shortJournal,
-    PROXY_DEFAULTS, proxied, isSignin, proxyStatus, proxyHost,
+    FEED_OPTS, FEED_LIMITS, PROXY_DEFAULTS, proxied, isSignin, proxyStatus, proxyHost,
     zoteroFeed, WEBDAV, testWebDav, storedFile, loadState, CONFIG_KEYS };
 })();

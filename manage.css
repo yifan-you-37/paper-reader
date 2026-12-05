@@ -1,7 +1,8 @@
-body.manage main { max-width: 860px; }
+body.setpage main { max-width: 860px; }
+body.setpage [hidden] { display: none !important; }
 .manage [hidden] { display: none !important; }
-.manage .top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.manage .top a { font-size: 14px; text-decoration: none; }
+.setpage .top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.setpage .top a { font-size: 14px; text-decoration: none; }
 .manage section { margin-top: 8px; }
 .manage .small { font-size: 13px; }
 .manage code { font-size: 12.5px; background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; }
@@ -52,3 +53,16 @@ body.manage main { max-width: 860px; }
 #zTree .subt input:disabled + span { opacity: .5; }
 #zTree .tw { width: 14px; color: var(--muted); cursor: pointer; user-select: none; text-align: center; }
 #zTree li.closed > ul { display: none; }
+
+/* one settings page, in tabs */
+.setpage .small { font-size: 13px; }
+.setpage .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 6px 0 10px; }
+.setpage .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font: 600 14px system-ui, sans-serif; padding: 8px 14px; margin-bottom: -1px; cursor: pointer; border-radius: 0; }
+.setpage .tabs button:hover { color: var(--text); background: none; }
+.setpage .tabs button.on { color: var(--head); border-bottom-color: var(--link, #3b82f6); }
+.setpage .panel { max-width: none; }
+.setpage .panel.settings { max-width: 640px; }
+.manage section.settings { max-width: 640px; }
+.manage section.settings h2 { margin-top: 26px; }
+.settings input.num { width: 4.5em; margin: 0 4px; }
+.manage section.settings label { align-items: flex-start; margin: 0; }
