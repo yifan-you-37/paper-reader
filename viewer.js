@@ -256,7 +256,14 @@
   // ---------- nav ----------
   function navLink(id, text) {
     let a = nav.querySelector('a[data-id="' + id + '"]');
-    if (!a) { a = $('a'); a.dataset.id = id; a.href = '#' + id; nav.append(a); }
+    if (!a) {
+      a = $('a'); a.dataset.id = id; a.href = '#' + id; nav.append(a);
+      a.onclick = ev => {                    // scroll without adding a history entry, so Back still means "back to the publisher"
+        if (ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+        const el = document.getElementById(id);
+        if (el) { ev.preventDefault(); el.scrollIntoView(); }
+      };
+    }
     a.textContent = text;
   }
   nav.append($('span', 't', D.title));
@@ -265,22 +272,46 @@
   navLink('figures', 'Figures (' + D.figures.length + ')');
   navLink('supp', 'Supplementary');
   // Original: the publisher's page. Switch to its tab if it is still open; otherwise open it in this tab.
-  const orig = $('a', '', 'Original'); orig.href = D.url; orig.title = 'The publisher\'s page for this article';
-  orig.onclick = async (ev) => {
-    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button === 1) return;   // let ⌘-click open a new tab as usual
-    ev.preventDefault();
+  // fromBack: the browser's Back button brought us here, so a reader opened in its own tab closes itself.
+  async function goPublisher(fromBack) {
+    let me = null;
     try {
       const want = new URL(D.url); want.hash = '';
+      me = await chrome.tabs.getCurrent();
       if (D.tabId) {
         const t = await chrome.tabs.get(D.tabId).catch(() => null);
-        if (t && new URL(t.url).origin === want.origin) { await chrome.tabs.update(t.id, { active: true }); return; }
+        if (t && new URL(t.url).origin === want.origin) {
+          await chrome.tabs.update(t.id, { active: true });
+          if (fromBack) await chrome.tabs.remove(me.id);
+          return;
+        }
       }
-      const me = await chrome.tabs.getCurrent();
       await chrome.storage.session.set({ ['shown:' + me.id + ':' + want.href]: 1 });     // don't bounce back into the reader
       await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [me.id * 2 + 1, me.id * 2 + 2] });
     } catch (e) { }
-    location.href = D.url;
+    if (fromBack) location.replace(D.url); else location.href = D.url;
+  }
+  const orig = $('a', '', 'Original'); orig.href = D.url; orig.title = 'The publisher\'s page for this article';
+  orig.onclick = (ev) => {
+    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button === 1) return;   // let ⌘-click open a new tab as usual
+    ev.preventDefault();
+    goPublisher(false);
   };
+  // Back button. Chrome's Back skips pages the user never clicked on, and the publisher's page was left
+  // automatically, so Back would jump past it (or be greyed out in a new reader tab). As soon as you click
+  // or press a key in the reader, it adds one history entry of its own; Back then lands on that entry and
+  // the reader takes you to the publisher's page itself.
+  let backArmed = false;
+  const armBack = () => {
+    if (backArmed || (navigator.userActivation && !navigator.userActivation.isActive)) return;
+    backArmed = true;
+    history.pushState({ pr: 'back' }, '');
+  };
+  addEventListener('pointerdown', armBack, true);
+  addEventListener('keydown', armBack, true);
+  addEventListener('popstate', e => {
+    if (backArmed && !(e.state && e.state.pr)) { backArmed = false; goPublisher(true); }
+  });
   nav.append(orig);
   if (D.pdf) {
     const pdf = $('a', '', 'PDF'); pdf.href = D.pdf; pdf.target = '_blank'; pdf.title = 'The publisher\'s PDF of this article (new tab)';
