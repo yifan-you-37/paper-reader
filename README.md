@@ -125,3 +125,7 @@ Sign-in is never done for you and never happens out of sight. When Paper Feeds o
 ## Background reading
 
 Paper Feeds reads articles in an invisible frame first. Only when that can't work (bot checks, sites that refuse frames, pages that need your sign-in cookies) does it use a background tab; those tabs sit in one collapsed **Paper Reader** group at the far right of the tab bar and close when they're done.
+
+## Reader layout
+
+Settings → **Reader layout**: hide the **Videos** section if you don't need it (movie zips are then listed with the other supplementary files), and show **figures and tables together** in the order they appear in the paper (the default) or in separate Figures and Tables sections.

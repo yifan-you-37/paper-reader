@@ -34,3 +34,14 @@ chrome.storage.sync.get(FeedLib.PROXY_DEFAULTS).then(p => {
   skip.onchange = () => chrome.storage.sync.set({ proxySkip: skip.value.trim() }).then(flash);
   document.getElementById('proxySkipReset').onclick = () => { skip.value = FeedLib.PROXY_DEFAULTS.proxySkip; chrome.storage.sync.set({ proxySkip: skip.value }).then(flash); };
 });
+
+// reader layout
+chrome.storage.sync.get({ showVideos: true, figTables: 'together' }).then(s => {
+  const v = document.getElementById('showVideos');
+  v.checked = s.showVideos;
+  v.onchange = () => chrome.storage.sync.set({ showVideos: v.checked }).then(flash);
+  document.querySelectorAll('input[name=figTables]').forEach(r => {
+    r.checked = r.value === s.figTables;
+    r.onchange = () => chrome.storage.sync.set({ figTables: r.value }).then(flash);
+  });
+});

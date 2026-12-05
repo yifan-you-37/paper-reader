@@ -39,6 +39,15 @@
   </fieldset>
 
   <fieldset>
+    <legend>Reader layout</legend>
+    <label><input type="checkbox" id="showVideos"><span>Show the Videos section
+      <small>Turn off if you don't need supplementary videos: the reader then skips them, and movie zips are listed with the other supplementary files.</small></span></label>
+    <div class="indent" style="margin-top:10px"><span>Figures and tables</span></div>
+    <label class="indent"><input type="radio" name="figTables" value="together"><span>Together, in the order they appear in the paper</span></label>
+    <label class="indent"><input type="radio" name="figTables" value="apart"><span>In separate Figures and Tables sections</span></label>
+  </fieldset>
+
+  <fieldset>
     <legend>Videos</legend>
     <label><span>When you first press <b>Play all</b>, start every video
       <input type="number" id="playAllStart" min="0" step="1" style="width:4.5em;margin:0 4px"> seconds in

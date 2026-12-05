@@ -304,7 +304,7 @@
     return parts.length ? parts[0][0] : '';
   };
   const SUPPCTX = '[id*=suppl i],[class*=suppl i],[id*=supporting i],[class*=supporting i]';
-  const figures = [], seenImg = new Set();
+  const figures = [], seenImg = new Set(), figEls = [];
   // full-size Silverchair image: the signed URL inside its "Download slide"/image link
   const silverFull = f => {
     const a = f.querySelector('a[href*="DownloadImage.aspx?image="]');
@@ -317,6 +317,8 @@
   document.querySelectorAll(FIGSEL).forEach(f => {
     if (f.parentElement && f.parentElement.closest(FIGSEL)) return;
     if (f.matches('.fig-modal') || f.closest('.fig-modal, .reveal-modal')) return;
+    if (f.closest('.c-reading-companion')) return;                              // Springer Nature's side panel repeats the figures
+    if (f.matches('.figure-table-wrapper') && !f.querySelector('.figure-label')) return;   // JAMA: a table, not a figure
     if (f.closest(SUPPCTX) && !f.closest('main section[id^=sec], .article-section__content')) { /* allow inline */ }
     const img = f.querySelector('img');
     if (!img) return;
@@ -329,8 +331,9 @@
     src = abs(src);
     if (!src || src.startsWith('data:')) return;
     src = src.replace(/(media\.springernature\.com)\/(lw|m|w)\d+\//, '$1/full/');
-    if (seenImg.has(src)) return;
-    seenImg.add(src);
+    const imgKey = src.replace(/^[a-z]+:\/\//, '');
+    if (seenImg.has(imgKey)) return;
+    seenImg.add(imgKey);
     let parts = [...f.querySelectorAll('figcaption,.figcaption,.short-legend,.html-fig_description,[class*=description],[data-test=bottom-caption]')];
     parts = parts.filter(p => !parts.some(q => q !== p && q.contains(p)));
     if (!parts.length) { const c = f.querySelector('[class*=caption]'); if (c) parts = [c]; }
@@ -340,7 +343,7 @@
     else if (flab && !cap) cap = textOf(flab);
     if (!cap) cap = clean(img.getAttribute('alt'));
     if (!cap && f.closest('[class*=bstract], [id*=bstract]')) cap = 'Graphical abstract';
-    figures.push({ src, cap });
+    figures.push({ src, cap }); figEls.push(f);
   });
 
   // ---------- tables ----------
@@ -368,7 +371,7 @@
     walk(c);
     return c.outerHTML;
   };
-  const tables = [], seenTab = new Set();
+  const tables = [], seenTab = new Set(), tabEls = [];
   const capOf = box => {
     const el = box.querySelector('.table-wrap-title, .captions, header.article-table-caption, figcaption .caption, :scope > .caption, .table-label, [data-test=table-caption], .c-article-table b, figcaption, caption') ||
       [...box.querySelectorAll('p')].find(p => p.querySelector('b[id$=-label], b') && /^\s*(table|box)\b/i.test(p.textContent));
@@ -396,8 +399,15 @@
     const key = (label + ' ' + rest).toLowerCase().slice(0, 120) || clean(box.textContent).slice(0, 200);
     if (seenTab.has(key)) return;
     seenTab.add(key);
-    tables.push({ label, cap: rest, html, notes: [...new Set(notes)], img, remote: !html && !img && remote ? remote.href : '' });
+    tables.push({ label, cap: rest, html, notes: [...new Set(notes)], img, remote: !html && !img && remote ? remote.href : '' }); tabEls.push(box);
   });
+
+  // where each figure and table sits in the paper (figures and tables can be shown interleaved in this order)
+  {
+    const all = figEls.map((e, i) => [e, figures[i]]).concat(tabEls.map((e, i) => [e, tables[i]]));
+    all.sort((a, b) => a[0] === b[0] ? 0 : (a[0].compareDocumentPosition(b[0]) & Node.DOCUMENT_POSITION_FOLLOWING) ? -1 : 1);
+    all.forEach(([, x], i) => { x.at = i; });
+  }
 
   // ---------- supplementary: links ----------
   const VIDX = /^(mp4|m4v|mov|webm|avi|mkv|mpg|mpeg|wmv|ogv)$/;

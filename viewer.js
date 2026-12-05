@@ -58,7 +58,8 @@
 
   document.title = D.title;
   chrome.storage.onChanged.addListener((ch, area) => { if (area === 'sync' && ch.playAllStart) SET.playAllStart = ch.playAllStart.newValue; });
-  const SET = await chrome.storage.sync.get({ autoZip: false, playAllStart: 5, videoTile: 340 });
+  const SET = await chrome.storage.sync.get({ autoZip: false, playAllStart: 5, videoTile: 340, showVideos: true, figTables: 'together' });
+  const TOGETHER = SET.figTables === 'together';
   const MB = n => (n / 1048576).toFixed(1) + ' MB';
   const isVid = n => /\.(mp4|m4v|mov|webm|ogv|mkv|avi|mpe?g|wmv)$/i.test(n);
   const playable = n => /\.(mp4|m4v|mov|webm|ogv)$/i.test(n);
@@ -305,9 +306,13 @@
   }
   nav.append($('span', 't', D.title));
   if (D.abstract.length) navLink('abstract', 'Abstract');
-  navLink('videos', 'Videos');
-  navLink('figures', 'Figures (' + D.figures.length + ')');
-  if ((D.tables || []).length) navLink('tables', 'Tables (' + D.tables.length + ')');
+  if (SET.showVideos) navLink('videos', 'Videos');
+  const nTab = (D.tables || []).length;
+  if (TOGETHER && nTab) navLink('figures', 'Figures & tables (' + (D.figures.length + nTab) + ')');
+  else {
+    navLink('figures', 'Figures (' + D.figures.length + ')');
+    if (nTab) navLink('tables', 'Tables (' + nTab + ')');
+  }
   navLink('supp', 'Supplementary');
   // Original: the publisher's page. Switch to its tab if it is still open; otherwise open it in this tab.
   // fromBack: the browser's Back button brought us here, so a reader opened in its own tab closes itself.
@@ -457,9 +462,9 @@
 
   // ---------- figures ----------
   const LABEL = /^((?:fig(?:ure)?|scheme|graphical abstract)\.?\s*[A-Z]?\d*[A-Za-z]?\s*[.:|]?)\s*/i;
-  const figH = section('Figures (' + D.figures.length + ')', 'figures');
-  if (!D.figures.length) main.append($('p', 'empty', 'No figures found on the page.'));
-  D.figures.forEach(f => {
+  const figH = section(TOGETHER && nTab ? 'Figures & tables (' + (D.figures.length + nTab) + ')' : 'Figures (' + D.figures.length + ')', 'figures');
+  if (!D.figures.length && !(TOGETHER && nTab)) main.append($('p', 'empty', 'No figures found on the page.'));
+  function figBox(f) {
     const box = $('div', 'fig'), img = $('img');
     img.src = f.src; img.loading = 'lazy'; img.title = 'Open full size';
     let imgRetried = false;
@@ -475,8 +480,8 @@
       else c.textContent = f.cap;
       box.append(c);
     }
-    main.append(box);
-  });
+    return box;
+  }
 
   // ---------- tables ----------
   // Table markup comes from the publisher's page: rebuild it from a short list of harmless tags and attributes.
@@ -510,9 +515,7 @@
     const notes = [...doc.querySelectorAll('.c-article-table-footer')].map(n => n.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean);
     return { html: tbls.map(t => t.outerHTML).join(''), notes };
   }
-  if ((D.tables || []).length) {
-    section('Tables (' + D.tables.length + ')', 'tables');
-    D.tables.forEach(t => {
+  function tblBox(t) {
       const box = $('div', 'tbl'), c = $('div', 'cap');
       if (t.label) c.append($('b', '', t.label + ' '));
       c.append(document.createTextNode(t.cap || ''));
@@ -530,11 +533,18 @@
       }
       function fill2() { (t.notes || []).forEach(n => notes.append($('p', '', n))); }
       box.append(body, notes);
-      main.append(box);
-    });
+      return box;
+  }
+  if (TOGETHER && nTab) {                // in the order they appear in the paper
+    const items = D.figures.map((x, i) => ({ x, fig: true, o: x.at ?? i })).concat(D.tables.map((x, i) => ({ x, fig: false, o: x.at ?? 1e6 + i })));
+    items.sort((a, b) => a.o - b.o).forEach(it => main.append(it.fig ? figBox(it.x) : tblBox(it.x)));
+  } else {
+    D.figures.forEach(f => main.append(figBox(f)));
+    if (nTab) { section('Tables (' + nTab + ')', 'tables'); D.tables.forEach(t => main.append(tblBox(t))); }
   }
 
   // ---------- videos ----------
+  if (!SET.showVideos) { D.videos = []; D.embeds = []; }
   const vidH = section('Videos', 'videos');
   const bar = $('div', 'bar');
   const all = () => [...document.querySelectorAll('#vgrid video')];
@@ -572,7 +582,7 @@
   slider.onchange = () => setTile(slider.value, true);
   setTile(autoTile(), false);
   main.append(bar, grid);
-  const countVids = () => { if (!manualTile && +slider.value !== autoTile()) setTile(autoTile(), false); vidH.textContent = 'Videos (' + vidCount + ')'; navLink('videos', 'Videos (' + vidCount + ')'); };
+  const countVids = () => { if (!SET.showVideos) return; if (!manualTile && +slider.value !== autoTile()) setTile(autoTile(), false); vidH.textContent = 'Videos (' + vidCount + ')'; navLink('videos', 'Videos (' + vidCount + ')'); };
 
   function videoCard(src, label, name, href) {
     vidCount++; countVids();
@@ -763,9 +773,9 @@
     grid.append(c);
     if (SET.autoZip || sizeMB(d.size) < 80) b.click();
   }
-  D.docs.filter(zipIsMedia).forEach(d => mediaZipCard(d));
+  if (SET.showVideos) D.docs.filter(zipIsMedia).forEach(d => mediaZipCard(d));
   countVids();
-  if (!D.videos.length && !D.embeds.length && !D.docs.some(zipIsMedia)) {
+  if (!D.videos.length && !D.embeds.length && !(SET.showVideos && D.docs.some(zipIsMedia))) {
     main.insertBefore($('p', 'empty', 'No supplementary videos found on this page. If the journal lists them on a separate supplementary page, open that page and click Paper Reader there.'), bar);
     bar.remove();
   }
@@ -774,9 +784,13 @@
   const figNodes = [];
   for (let n = figH; n && n !== vidH; n = n.nextSibling) figNodes.push(n);
   figNodes.forEach(n => main.append(n));
+  if (!SET.showVideos) {                 // videos switched off in Settings: no section, no link
+    for (let n = vidH; n && n !== figH;) { const nx = n.nextSibling; n.remove(); n = nx; }
+    const a = nav.querySelector('a[data-id="videos"]'); if (a) a.remove();
+  }
 
   // ---------- supplementary documents ----------
-  const docs = D.docs.filter(d => !zipIsMedia(d));
+  const docs = D.docs.filter(d => !SET.showVideos || !zipIsMedia(d));
   const suppH = section('', 'supp');
   let docCount = docs.length;
   const countDocs = () => { suppH.textContent = 'Supplementary documents (' + docCount + ')'; navLink('supp', 'Supplementary (' + docCount + ')'); };
