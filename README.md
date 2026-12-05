@@ -6,7 +6,7 @@ A Chrome extension for reading journal articles. Click the toolbar button on an 
 - authors with their affiliations (numbered), corresponding authors (✉, linked to their email when the page gives it), equal contributions (†) and ORCID links
 - the abstract
 - every figure at full size with its caption (click a figure to open the full-resolution image)
-- the supplementary videos in a grid (shown before the figures), each paused at its halfway frame, with Play all / Pause all / All to middle / All to start. The first **Play all** starts every video a few seconds in (5 by default, changeable in Settings); after that it plays from wherever each video is.
+- the supplementary videos in a grid (shown before the figures), each paused at its halfway frame, with Play all / Pause all / All to middle / All to start. A **Size** slider with S / M / L / 1 presets sets the tile size (1 = one video per row) and is remembered between papers. The first **Play all** starts every video a few seconds in (5 by default, changeable in Settings); after that it plays from wherever each video is.
 - the supplementary documents: PDFs shown inline, Word (.docx) files converted to readable text, zips unpacked in the browser. Zips are looked into before downloading: if they contain videos (whatever the zip is called) they go to the Videos section, and PDFs or Word files inside get their own viewer.
 
 Shortcut: **Alt+Shift+R**.

@@ -42,7 +42,7 @@
 
   document.title = D.title;
   chrome.storage.onChanged.addListener((ch, area) => { if (area === 'sync' && ch.playAllStart) SET.playAllStart = ch.playAllStart.newValue; });
-  const SET = await chrome.storage.sync.get({ autoZip: false, playAllStart: 5 });
+  const SET = await chrome.storage.sync.get({ autoZip: false, playAllStart: 5, videoTile: 340 });
   const MB = n => (n / 1048576).toFixed(1) + ' MB';
   const isVid = n => /\.(mp4|m4v|mov|webm|ogv|mkv|avi|mpe?g|wmv)$/i.test(n);
   const playable = n => /\.(mp4|m4v|mov|webm|ogv)$/i.test(n);
@@ -392,6 +392,25 @@
    ['All to middle', v => { if (isFinite(v.duration)) v.currentTime = v.duration / 2; }],
    ['All to start', v => { v.currentTime = 0; }]].forEach(([t, f]) => { const b = $('button', '', t); b.onclick = () => all().forEach(f); bar.append(b); });
   const grid = $('div', 'grid'); grid.id = 'vgrid';
+  // tile size: slider + presets, remembered between papers
+  const MAXW = 1000;                                  // slider at the right end = one video per row
+  const sizer = $('div', 'sizer');
+  const slider = $('input'); slider.type = 'range'; slider.min = 180; slider.max = MAXW; slider.step = 10;
+  slider.title = 'Video tile size';
+  const presets = [['S', 220, 'Small tiles'], ['M', 340, 'Medium tiles'], ['L', 480, 'Large tiles'], ['1', MAXW, 'One video per row']];
+  const pbtns = presets.map(([t, w, tip]) => { const b = $('button', 'preset', t); b.title = tip; b.onclick = () => setTile(w, true); return b; });
+  sizer.append($('span', 'muted', 'Size'), slider, ...pbtns);
+  bar.append(sizer);
+  function setTile(w, save) {
+    w = Math.max(180, Math.min(MAXW, +w || 340));
+    slider.value = w;
+    grid.style.gridTemplateColumns = w >= MAXW ? '1fr' : 'repeat(auto-fill, minmax(' + w + 'px, 1fr))';
+    pbtns.forEach((b, i) => b.classList.toggle('on', presets[i][1] === w));
+    if (save) chrome.storage.sync.set({ videoTile: w });
+  }
+  slider.oninput = () => setTile(slider.value, false);
+  slider.onchange = () => setTile(slider.value, true);
+  setTile(SET.videoTile, false);
   main.append(bar, grid);
   let vidCount = 0;
   const countVids = () => { vidH.textContent = 'Videos (' + vidCount + ')'; navLink('videos', 'Videos (' + vidCount + ')'); };

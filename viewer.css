@@ -92,3 +92,7 @@ button:hover, .btn:hover { background: var(--btn-hover); }
 @keyframes spin { to { transform: rotate(360deg); } }
 #nav .busy { color: var(--muted); white-space: nowrap; }
 #nav .busy:not(:empty)::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 6px; border: 2px solid var(--line); border-top-color: var(--link); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; }
+.sizer { display: flex; align-items: center; gap: 6px; margin-left: auto; font-size: 13px; }
+.sizer input[type=range] { width: 140px; accent-color: var(--link); }
+.sizer .preset { padding: 3px 8px; min-width: 28px; }
+.sizer .preset.on { border-color: var(--link); color: var(--link); }
