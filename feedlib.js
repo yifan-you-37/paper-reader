@@ -83,6 +83,22 @@ const FeedLib = (() => {
     return (ph && u.hostname === ph) || /(^|\.)(auth|login|idp|sso|cas|shib|shibboleth|signin)[.-]/i.test(u.hostname) ||
       /\/(cas\/login|idp\/|saml2?\/|shibboleth|sso\/|login\b)/i.test(u.pathname) && !!ph && !u.hostname.endsWith('.' + ph);
   }
+  // ieeexplore-ieee-org.libproxy.berkeley.edu → ieeexplore.ieee.org (EZproxy proxy-by-hostname)
+  function unproxiedHost(url, p) {
+    let h; try { h = new URL(url).hostname; } catch (e) { return ''; }
+    const ph = proxyHost(p); if (!ph || !h.endsWith('.' + ph)) return h;
+    return h.slice(0, -(ph.length + 1)).replace(/--/g, '\0').replace(/-/g, '.').replace(/\0/g, '-');
+  }
+  // an empty page through the proxy: little text, nothing found
+  const proxyBlank = (d, p) => !!(d && p && p.proxyOn && d.textLen != null && d.textLen < 200 && !(d.abstract || []).length && !(d.figures || []).length &&
+    (() => { try { return new URL(d.url).hostname.endsWith('.' + proxyHost(p)); } catch (e) { return false; } })());
+  // add sites / DOI prefixes to "don't use the proxy for"
+  async function skipProxyFor(entries) {
+    const p = await chrome.storage.sync.get(PROXY_DEFAULTS);
+    const have = String(p.proxySkip || '').split(/\s+/).filter(Boolean);
+    for (const e of entries) if (e && !have.includes(e)) have.push(e);
+    await chrome.storage.sync.set({ proxySkip: have.join('\n') });
+  }
   // signed in to the proxy? 'in' | 'out' | 'unknown' — asks the proxy for a tiny file it should serve when signed in
   async function proxyStatus(p) {
     if (!p || !p.proxyOn || !p.proxyPrefix) return 'off';
@@ -332,6 +348,6 @@ const FeedLib = (() => {
   const CONFIG_KEYS = ['feedUrls', 'feedOrder', 'hiddenFeeds', 'feedNames', 'zotero', 'webdav'];
 
   return { looksDir, parseDir, fetchDir, allFeeds, visibleFeeds, isZotero, checkKey, collections, descendants, shortJournal,
-    FEED_OPTS, FEED_LIMITS, PROXY_DEFAULTS, proxied, isSignin, proxyStatus, proxyHost,
+    FEED_OPTS, FEED_LIMITS, PROXY_DEFAULTS, proxied, unproxiedHost, proxyBlank, skipProxyFor, isSignin, proxyStatus, proxyHost,
     zoteroFeed, WEBDAV, testWebDav, storedFile, loadState, CONFIG_KEYS };
 })();

@@ -225,7 +225,7 @@ async function allowEmbeds(viewerTabId, articleUrl) {
 chrome.tabs.onRemoved.addListener(async tabId => {
   chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [tabId * 2 + 1, tabId * 2 + 2] }).catch(() => { });
   const all = await S.get(null);
-  const drop = Object.keys(all).filter(k => k === 'helper:' + tabId || k === 'pending:' + tabId || k === 'noauto:' + tabId || k.startsWith('shown:' + tabId + ':'));
+  const drop = Object.keys(all).filter(k => k === 'helper:' + tabId || k === 'pending:' + tabId || k === 'noauto:' + tabId || k === 'porig:' + tabId || k.startsWith('shown:' + tabId + ':'));
   if (drop.length) S.remove(drop);
 });
 
@@ -257,6 +257,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
   if (msg.type === 'feed-load') feedLoad(msg.url, msg.key, msg.front, sender.tab && sender.tab.windowId);
   if (msg.type === 'proxy-signin') openSignin(msg.url, sender.tab && sender.tab.id);
   if (msg.type === 'proxy-ok') signedIn();
+  if (msg.type === 'proxy-empty' && sender.tab) proxyEmptyAction(sender.tab.id, msg.act, msg.host);
 });
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg && msg.type === 'feed-embeds' && sender.tab) { allowEmbeds(sender.tab.id, msg.url).then(() => reply(true)); return true; }
@@ -316,6 +317,55 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
     chrome.tabs.remove(tabId).catch(() => { });
   }
 });
+// ---- a page you opened through the proxy came up empty (IEEE Xplore does this): say so on the page ----
+chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
+  const p = await proxySettings();
+  if (!p.proxyOn || !p.proxyPrefix) return;
+  if (info.url && info.url.startsWith(p.proxyPrefix)) {            // remember where it was meant to go
+    let orig = ''; try { orig = decodeURIComponent(info.url.slice(p.proxyPrefix.length)); } catch (e) { }
+    if (orig) S.set({ ['porig:' + tabId]: orig });
+    return;
+  }
+  if (info.status !== 'complete' || !isProxied(tab.url || '', p)) return;
+  if ((await S.get('helper:' + tabId))['helper:' + tabId]) return;   // background reads are handled in Paper Feeds
+  await sleep(4000);                                                   // give script-heavy sites time to draw
+  let t; try { t = await chrome.tabs.get(tabId); } catch (e) { return; }
+  if (!isProxied(t.url || '', p)) return;
+  let len = 1e9;
+  try { const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: () => ((document.body && document.body.innerText) || '').trim().length }); len = r.result; } catch (e) { return; }
+  if (len >= 200) return;
+  const orig = (await S.get('porig:' + tabId))['porig:' + tabId] || '';
+  let host = ''; try { const ph = new URL(p.proxyPrefix).hostname; host = new URL(t.url).hostname.slice(0, -(ph.length + 1)).replace(/--/g, '\0').replace(/-/g, '.').replace(/\0/g, '-'); } catch (e) { }
+  chrome.scripting.executeScript({ target: { tabId }, func: proxyEmptyNotice, args: [host, !!orig] }).catch(() => { });
+});
+// injected into the empty page: a small notice with three ways out
+function proxyEmptyNotice(host, canDirect) {
+  if (document.getElementById('pr-proxy-empty')) return;
+  const box = document.createElement('div'); box.id = 'pr-proxy-empty';
+  box.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#fff;color:#222;font:14px/1.45 system-ui,sans-serif;padding:12px 16px;border-radius:8px;box-shadow:0 4px 20px rgba(0,0,0,.25);max-width:560px';
+  const p = document.createElement('div');
+  p.textContent = 'Paper Reader: the library proxy sent back an empty page for ' + (host || 'this site') + '. Some publishers (IEEE Xplore especially) don\'t work well through the proxy.';
+  const row = document.createElement('div'); row.style.cssText = 'margin-top:8px;display:flex;gap:8px;flex-wrap:wrap';
+  const btn = (label, act) => { const b = document.createElement('button'); b.textContent = label; b.style.cssText = 'font:inherit;padding:4px 10px;border:1px solid #bbb;border-radius:5px;background:#f6f6f6;cursor:pointer'; b.onclick = () => chrome.runtime.sendMessage({ type: 'proxy-empty', act, host }); row.append(b); };
+  if (canDirect) { btn('Open without the proxy', 'direct'); btn('Always skip the proxy for ' + (host || 'this site'), 'skip'); }
+  btn('Reload', 'reload');
+  const x = document.createElement('button'); x.textContent = '×'; x.title = 'Close'; x.style.cssText = 'margin-left:auto;border:0;background:none;font-size:18px;cursor:pointer;color:#666'; x.onclick = () => box.remove(); row.append(x);
+  box.append(p, row); document.documentElement.append(box);
+}
+async function proxyEmptyAction(tabId, act, host) {
+  if (act === 'reload') { chrome.tabs.reload(tabId, { bypassCache: true }).catch(() => { }); return; }
+  const orig = (await S.get('porig:' + tabId))['porig:' + tabId];
+  if (!orig) return;
+  if (act === 'skip') {
+    const doi = (/doi\.org\/(10\.\d+)\//.exec(orig) || [])[1];
+    const cur = (await chrome.storage.sync.get({ proxySkip: '' })).proxySkip;
+    const have = String(cur).split(/\s+/).filter(Boolean);
+    for (const e of [host, doi]) if (e && !have.includes(e)) have.push(e);
+    await chrome.storage.sync.set({ proxySkip: have.join('\n') });
+  }
+  await S.set({ ['noauto:' + tabId]: Date.now() });                 // you chose to read the publisher's page
+  chrome.tabs.update(tabId, { url: orig }).catch(() => { });
+}
 function pumpLoader() {
   if (signin.paused.length) return;                              // wait for the library sign-in
   while (loader.running.size < LOADER_MAX && loader.queue.length) {

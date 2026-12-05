@@ -531,6 +531,7 @@
 
   return {
     pdf,
+    textLen: ((document.body && document.body.innerText) || '').trim().length,     // ~0: the page came up empty (e.g. a proxy problem)
     url: location.href, title, authors, people, affs, notes, journal, date, doi, abstract, figures, tables, videos,
     embeds, docs, extracted: new Date().toISOString()
   };

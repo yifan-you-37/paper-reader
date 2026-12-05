@@ -122,6 +122,8 @@ Settings › **Library proxy** tab (on by default, Berkeley's prefix `https://li
 
 Sign-in is never done for you and never happens out of sight. When Paper Feeds opens it checks whether you're signed in to the proxy; if not, or if a background read lands on the sign-in page, reads pause, a red **Library sign-in needed** banner appears (and a red **!** on the toolbar icon), and **Sign in** opens the sign-in page in a normal tab. Once you're through, that tab closes, you're back in Paper Feeds, and the waiting articles are read.
 
+Some publishers (IEEE Xplore especially) sometimes come back as an empty page through the proxy. Paper Reader says so: in Paper Feeds the article pane offers **Read it without the proxy**, **Always skip the proxy for** that site (adds the site and its DOI prefix to the skip list), or opening it in a tab; on a page you opened yourself, a small notice offers the same plus **Reload**.
+
 ## Background reading
 
 Paper Feeds reads articles in an invisible frame first. Only when that can't work (bot checks, sites that refuse frames, pages that need your sign-in cookies) does it use a background tab; those tabs sit in one collapsed **Paper Reader** group at the far right of the tab bar and close when they're done.

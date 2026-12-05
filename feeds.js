@@ -317,6 +317,29 @@
   const hasPdf = it => !!(it && it.zotero && it.zotero.att && cfg.webdav && cfg.webdav.user);
   const pdfFirst = it => hasPdf(it) && !/\/\/(dx\.)?doi\.org\//.test(it.pub || '');    // no DOI: no publisher page to read
   const notArticle = v => !v || !v.title;               // the linked page isn't a paper (the toolbar button would be grey)
+  // what a finished read shows: your saved copy, a note about an empty proxy page, or the reader
+  function show(slot, it, v) {
+    if (FeedLib.proxyBlank(v, P)) return proxyEmpty(slot, it, v);
+    if (hasPdf(it) && notArticle(v)) return showPdf(slot, 'The linked page isn\'t an article.');
+    showFull(slot, v);
+  }
+  // The library proxy sent back an empty page (IEEE Xplore does this sometimes): say so, and offer a way round
+  function proxyEmpty(slot, it, v) {
+    if (hasPdf(it)) return showPdf(slot, 'The library proxy sent an empty page.');
+    const host = FeedLib.unproxiedHost(v.url, P) || 'this site';
+    if (slot.pv) { slot.pv.remove(); slot.pv = null; }
+    if (slot.bar) slot.bar.remove();
+    const bar = $('div', 'loadbar bad'), m = $('span', 'msg', 'The library proxy sent back an empty page for ' + host + '. This happens with some publishers (IEEE Xplore especially). ');
+    const direct = $('a', '', 'Read it without the proxy');
+    direct.onclick = async () => { bar.className = 'loadbar'; m.textContent = STEP.page; await S.remove(slot.key); load(it, true, true); };
+    const doi = (/doi\.org\/(10\.\d+)\//.exec(it.pub || '') || [])[1];
+    const always = $('a', '', 'Always skip the proxy for ' + host);
+    always.title = 'Adds ' + [host, doi].filter(Boolean).join(' and ') + ' to Settings › Library proxy';
+    always.onclick = async () => { await FeedLib.skipProxyFor([host !== 'this site' && host, doi]); direct.onclick(); };
+    const tab = $('a', '', 'Open through the proxy in a tab ↗'); tab.onclick = () => openPlain(viaProxy(it.pub));
+    m.append(direct, ' · ', always, ' · ', tab);
+    bar.append(m); slot.el.append(bar); slot.bar = bar;
+  }
   async function showPdf(slot, why) {
     if (slot.pdf) return;
     slot.pdf = true;
@@ -346,7 +369,7 @@
     const retry = $('a', '', 'Try again'); retry.onclick = () => { slot.bar.className = 'loadbar'; m.textContent = STEP.page; load(it, true); };
     m.append(retry);
   }
-  async function load(it, front) {
+  async function load(it, front, direct) {
     const key = keyOf(it.id);
     let idx = (await S.get('fidx')).fidx || [];
     idx = idx.filter(k => k !== key); idx.push(key);
@@ -359,7 +382,7 @@
     if (cur && !cur.pending && !cur.error) return cur;
     if (cur && cur.pending && !front) return null;           // already on its way
     await S.set({ [key]: { pending: true, step: 'page', title: it.title, url: it.pub } });
-    enqueue(viaProxy(it.pub), key, !!front);
+    enqueue(direct ? it.pub : viaProxy(it.pub), key, !!front);
     return null;
   }
 
@@ -515,8 +538,7 @@
       if (s.pdf) continue;
       if (v.error) slotFail(s, it, v.error);
       else if (v.pending) { if (s.bar) s.bar.querySelector('.msg').textContent = STEP[v.step] || STEP.page; }
-      else if (hasPdf(it) && notArticle(v)) showPdf(s, 'The linked page isn\'t an article.');
-      else showFull(s, v);
+      else show(s, it, v);
     }
     for (const k in ch) {                                    // mark articles that are ready to open instantly
       if (k[0] !== 'f' || !ch[k].newValue || ch[k].newValue.pending || ch[k].newValue.error) continue;
@@ -552,12 +574,12 @@
       byId('slots').append(slot.el); slots.push(slot);
       if (pdfFirst(it)) { showPdf(slot); trimSlots(); return; }
       const ready = await load(it, true);
-      if (ready && hasPdf(it) && notArticle(ready)) showPdf(slot, 'The linked page isn\'t an article.');
+      if (ready && (FeedLib.proxyBlank(ready, P) || (hasPdf(it) && notArticle(ready)))) show(slot, it, ready);
       else if (ready) showFull(slot, ready);
       else {
         makePreview(it, slot);
         const v = (await S.get(slot.key))[slot.key];             // it may have finished meanwhile
-        if (v && !v.pending && !v.error && !slot.pdf) { if (hasPdf(it) && notArticle(v)) showPdf(slot, 'The linked page isn\'t an article.'); else showFull(slot, v); }
+        if (v && !v.pending && !v.error && !slot.pdf) show(slot, it, v);
       }
       trimSlots();
     }
