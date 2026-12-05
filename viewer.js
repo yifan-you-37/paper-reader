@@ -188,23 +188,6 @@
     return blob;
   }
   // -- minimized window (last resort) --
-// One "Paper Reader" tab group per window: reuse the one that's there, whoever made it.
-  let groupLock = Promise.resolve();
-  function intoReaderGroup(tabId, windowId) {
-    const run = groupLock.then(async () => {
-      const found = (await chrome.tabGroups.query({ windowId, title: 'Paper Reader' }))[0];
-      let g;
-      if (found) { g = found.id; await chrome.tabs.group({ groupId: g, tabIds: [tabId] }); }
-      else {
-        g = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
-        await chrome.tabGroups.update(g, { title: 'Paper Reader', color: 'grey', collapsed: true });
-      }
-      try { await chrome.tabGroups.move(g, { index: -1 }); } catch (e) { }   // keep it at the far right, away from your tabs
-      return g;
-    });
-    groupLock = run.catch(() => {});
-    return run;
-  }
   // Pages you open from here are for reading as they are: mark the tab so auto-open leaves it alone
   // (the mark is set before the page loads, and is used up by the first article page in that tab).
   async function openPlain(url, active = true) {
@@ -222,12 +205,11 @@
   }
   async function helperWindowTab() {
     if (!helperP) helperP = (async () => {
-      // a background tab, tucked into a collapsed "Paper Reader" group, so no window pops up
-      const me = await chrome.tabs.getCurrent();
-      const tabId = (await chrome.tabs.create({ url: D.url, active: false, windowId: me.windowId, index: 9999 })).id;   // far right
-      try { await intoReaderGroup(tabId, me.windowId); } catch (e) { }
+      // a tab borrowed from the Paper Reader group (it goes back to idle afterwards, nothing opens or closes)
+      const r = await chrome.runtime.sendMessage({ type: 'pool-acquire', url: D.url });
+      if (!r || r.error || !r.tabId) throw new Error((r && r.error) || 'no background tab');
+      const tabId = r.tabId;
       helperId = tabId;
-      await chrome.storage.session.set({ ['helper:' + tabId]: 1 });     // so auto-open leaves it alone
       const want = originOf(D.url);
       for (let i = 0; i < 100; i++) {
         const cur = await chrome.tabs.get(tabId);
@@ -239,8 +221,7 @@
     return helperP;
   }
   function closeHelper() {
-    if (helperWin) chrome.windows.remove(helperWin).catch(() => { });
-    else if (helperId) chrome.tabs.remove(helperId).catch(() => { });
+    if (helperId) chrome.runtime.sendMessage({ type: 'pool-release', tabId: helperId }).catch(() => { });
     helperWin = null; helperId = null; helperP = null;
   }
   function touchHelper() {

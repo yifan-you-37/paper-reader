@@ -126,7 +126,7 @@ Some publishers (IEEE Xplore especially) sometimes come back as an empty page th
 
 ## Background reading
 
-Paper Feeds reads articles in an invisible frame first. Only when that can't work (bot checks, sites that refuse frames, pages that need your sign-in cookies) does it use a background tab; those tabs sit in one collapsed **Paper Reader** group at the far right of the tab bar and close when they're done.
+Paper Feeds reads articles in an invisible frame first; papers read that way never get a tab. Only when that can't work (bot checks, sites that refuse frames, pages that need your sign-in cookies) does a paper get a background tab: it opens inside the collapsed **Paper Reader** group at the start of the tab bar (after pinned tabs) and closes when the paper has been read. The group itself stays: Chrome removes a group with its last tab, so one small placeholder tab keeps it there (you don't see it while the group is collapsed).
 
 ## Reader layout
 

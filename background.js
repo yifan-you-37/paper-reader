@@ -52,10 +52,10 @@ function showStatus(tabId, st, url) {
     useful = st.article;
     title = useful ? 'Paper Reader: open this paper on the publisher\'s site' : 'Paper Reader: no paper found on this page';
   } else {
-    useful = st.figures > 0 || st.media > 0;
-    const found = [st.figures ? plural(st.figures, 'figure') : '', st.media ? 'supplementary files' : ''].filter(Boolean).join(', ');
+    useful = st.figures > 0 || st.tables > 0 || st.media > 0;
+    const found = [st.figures ? plural(st.figures, 'figure') : '', st.tables ? plural(st.tables, 'table') : '', st.media ? 'supplementary files' : ''].filter(Boolean).join(', ');
     title = useful ? 'Paper Reader: ' + found + ' found. Click to open the reader.'
-      : st.article ? 'Paper Reader: this article page shows no figures or supplementary files'
+      : st.article ? 'Paper Reader: this article page shows no figures, tables or supplementary files'
         : 'Paper Reader: this doesn\'t look like an article page';
   }
   chrome.action.setIcon({ tabId, path: useful ? ICON : GREY }).catch(() => { });
@@ -86,7 +86,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
 
 async function onArticlePage(tab, st) {
   const id = tab.id, url = norm(tab.url);
-  const worthIt = !!st && (st.figures > 0 || st.media > 0);       // the icon would be coloured
+  const worthIt = !!st && (st.figures > 0 || st.tables > 0 || st.media > 0);       // the icon would be coloured
   if ((await S.get('helper:' + id))['helper:' + id]) return;          // our own background tab
   const nk = 'noauto:' + id, na = (await S.get(nk))[nk];
   if (na) {                                                              // opened from the reader or Paper Feeds: leave it as it is
@@ -233,23 +233,78 @@ chrome.tabs.onRemoved.addListener(async tabId => {
 // Opened as background tabs in a collapsed "Paper Reader" tab group of the feeds window, read with
 // extract.js like a normal article, and closed again.
 const loader = { queue: [], running: new Map() };
-// One "Paper Reader" tab group per window: reuse the one that's there, whoever made it.
+// ---- background tabs: one collapsed "Paper Reader" group at the start of the tab bar, always there ----
+// Only papers that can't be read invisibly get a tab. That tab opens inside the collapsed group and closes when
+// the paper has been read. Chrome removes a group with its last tab, so one placeholder tab (idle.html) stays in
+// the group to keep it in place; you don't see it while the group is collapsed.
+const IDLE = chrome.runtime.getURL('idle.html');
 let groupLock = Promise.resolve();
-function intoReaderGroup(tabId, windowId) {
-  const run = groupLock.then(async () => {
-    const found = (await chrome.tabGroups.query({ windowId, title: 'Paper Reader' }))[0];
-    let g;
-    if (found) { g = found.id; await chrome.tabs.group({ groupId: g, tabIds: [tabId] }); }
-    else {
-      g = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
-      await chrome.tabGroups.update(g, { title: 'Paper Reader', color: 'grey', collapsed: true });
-    }
-    try { await chrome.tabGroups.move(g, { index: -1 }); } catch (e) { }   // keep it at the far right, away from your tabs
-    return g;
-  });
-  groupLock = run.catch(() => {});
-  return run;
+const locked = fn => { const run = groupLock.then(fn); groupLock = run.catch(() => { }); return run; };
+const isIdle = t => (t.url || t.pendingUrl || '').startsWith(IDLE);
+async function readerGroup(windowId) {
+  const found = (await chrome.tabGroups.query({ windowId, title: 'Paper Reader' }))[0];
+  return found ? found.id : null;
 }
+async function placeGroup(g, windowId) {        // right after pinned tabs, collapsed
+  const pinned = (await chrome.tabs.query({ windowId, pinned: true })).length;
+  try { await chrome.tabGroups.move(g, { index: pinned }); } catch (e) { }
+  try { await chrome.tabGroups.update(g, { collapsed: true }); } catch (e) { }
+}
+// the group of this window, made (with its placeholder) if it isn't there
+async function ensureGroup(windowId) {
+  let g = await readerGroup(windowId);
+  const pinned = (await chrome.tabs.query({ windowId, pinned: true })).length;
+  if (g == null) {
+    const t = await chrome.tabs.create({ url: IDLE, active: false, windowId, index: pinned });
+    await S.set({ ['helper:' + t.id]: 1 });
+    g = await chrome.tabs.group({ tabIds: [t.id], createProperties: { windowId } });
+    await chrome.tabGroups.update(g, { title: 'Paper Reader', color: 'grey', collapsed: true });
+  } else if (!(await chrome.tabs.query({ windowId, groupId: g })).some(isIdle)) {
+    const t = await chrome.tabs.create({ url: IDLE, active: false, windowId, index: pinned });
+    await S.set({ ['helper:' + t.id]: 1 });
+    await chrome.tabs.group({ groupId: g, tabIds: [t.id] });
+  }
+  await placeGroup(g, windowId);
+  return g;
+}
+// a tab for reading one paper, opened inside the collapsed group
+function acquireTab(windowId, url) {
+  return locked(async () => {
+    if (windowId == null) windowId = (await chrome.windows.getLastFocused()).id;
+    const g = await ensureGroup(windowId);
+    const inGroup = await chrome.tabs.query({ windowId, groupId: g });
+    const at = Math.max(...inGroup.map(t => t.index)) + 1;              // next to the others, inside the group
+    const t = await chrome.tabs.create({ url: 'about:blank', active: false, windowId, index: at });
+    await S.set({ ['helper:' + t.id]: 1 });                              // auto-open leaves it alone
+    await chrome.tabs.group({ groupId: g, tabIds: [t.id] });
+    try { await chrome.tabGroups.update(g, { collapsed: true }); } catch (e) { }
+    await chrome.tabs.update(t.id, { url });
+    return t.id;
+  });
+}
+// done with it: close it (the placeholder keeps the group)
+async function releaseTab(tabId) {
+  try { const t = await chrome.tabs.get(tabId); if (isIdle(t)) return; } catch (e) { return; }
+  chrome.tabs.remove(tabId).catch(() => { });
+}
+// the reader tab borrows a tab when a file can only be fetched from the publisher's own page
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!msg) return;
+  if (msg.type === 'pool-acquire') { acquireTab(sender.tab ? sender.tab.windowId : null, msg.url).then(id => reply({ tabId: id }), e => reply({ error: e.message })); return true; }
+  if (msg.type === 'pool-release') releaseTab(msg.tabId);
+});
+// after a restart the group comes back with its placeholder: keep it at the start, collapsed
+chrome.runtime.onStartup.addListener(async () => {
+  for (const w of await chrome.windows.getAll()) {
+    const g = await readerGroup(w.id);
+    if (g == null) continue;
+    for (const t of await chrome.tabs.query({ windowId: w.id, groupId: g })) {
+      await S.set({ ['helper:' + t.id]: 1 });
+      if (!isIdle(t)) chrome.tabs.remove(t.id).catch(() => { });       // reading tabs from before the restart
+    }
+    ensureGroup(w.id);
+  }
+});
 
 const LOADER_MAX = 2;            // pages loading at once
 chrome.runtime.onMessage.addListener((msg, sender) => {
@@ -271,11 +326,6 @@ function feedLoad(url, key, front, windowId) {
   const job = i >= 0 ? loader.queue.splice(i, 1)[0] : { url, key, windowId };
   if (front) loader.queue.unshift(job); else loader.queue.push(job);
   pumpLoader();
-}
-async function loaderTab(url, windowId) {
-  const t = await chrome.tabs.create(Object.assign({ url, active: false, index: 9999 }, windowId ? { windowId } : {}));   // far right
-  try { await intoReaderGroup(t.id, t.windowId); } catch (e) { }        // tuck it into the collapsed group, out of sight
-  return t.id;
 }
 // ---- library sign-in: reads that land on the sign-in page wait here until you've signed in ----
 const signin = { paused: [], tab: null };
@@ -382,8 +432,7 @@ async function runFeedJob(job) {
   let tabId = null;
   try {
     await put({ pending: true, step: 'tab' });
-    tabId = await loaderTab(url, windowId);
-    await S.set({ ['helper:' + tabId]: 1 });                 // auto-open leaves it alone
+    tabId = await acquireTab(windowId, url);                // a tab from the Paper Reader group
     let signinAt = 0;
     for (let i = 0; i < 160; i++) {                          // doi.org redirects, then bot checks: wait for the real page
       const t = await chrome.tabs.get(tabId);
@@ -407,7 +456,7 @@ async function runFeedJob(job) {
   } catch (e) {
     await put({ pending: false, error: e.message || String(e) });
   } finally {
-    if (tabId) chrome.tabs.remove(tabId).catch(() => { });
+    if (tabId) releaseTab(tabId);                           // closes it; the group stays
   }
 }
 

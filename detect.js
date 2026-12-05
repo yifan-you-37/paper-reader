@@ -8,11 +8,21 @@
     || (has('dc.title') && has('dc.creator') && has('dc.identifier'))          // Science, Sage and other Atypon sites
     || /^https:\/\/ieeexplore\.ieee\.org\/document\/\d+/.test(location.href));
 
-  const FIG = 'figure img, div.figure img, div.figureView img, div.html-fig-wrap img';
+  const FIG = 'figure img, div.figure img, div.figureView img, div.html-fig-wrap img, div.fig.fig-section img, div.figure-table-wrapper .figure-label ~ * img';
+  // tables: the publishers' table boxes (same list as the reader), or any table with a "Table n" caption
+  const TBOX = '.table-wrap, .NLM_table-wrap, div.tables, .article-table-content, figure.table, .c-article-table, .html-table_wrap, .table-container, .tableContainer, div.boxout, .figure-table-wrapper';
+  const countTables = () => {
+    const caps = [...document.querySelectorAll(TBOX)].filter(b => !(b.parentElement && b.parentElement.closest(TBOX)) && !b.closest('.tpr, [class*=tpr__], nav, footer'))
+      .map(b => ((b.querySelector('caption, .caption, [class*=caption], .table-label, .label, [class*=label], header, b') || {}).textContent || '').replace(/\s+/g, ' ').trim())
+      .filter(t => /^(table|box)\s*[A-Z]?\d/i.test(t));
+    const capd = [...document.querySelectorAll('table > caption')].filter(c => /^\s*table\s*\d/i.test(c.textContent) && !c.closest(TBOX)).length;
+    return new Set(caps.map(t => t.slice(0, 60).toLowerCase())).size + capd;      // pages that show a table twice count it once
+  };
   const MEDIA = /\.(mp4|m4v|mov|webm|avi|zip)(\?|#|$)|downloadSupplement|\/suppl_file\/|\/suppl\/|MediaObjects\/.*_ESM|\/article\/10\.\d+\/[^/]+\/s\d+$|doi\.org\/10\.\d+\/.+\/data\d+$|\.MM\./i;
   const count = () => ({
     article: isArticle(),
     figures: new Set([...document.querySelectorAll(FIG)].map(i => i.getAttribute('src') || i.getAttribute('data-src') || Math.random())).size,
+    tables: countTables(),
     media: [...document.querySelectorAll('a[href]')].filter(a => MEDIA.test(a.getAttribute('href'))).length
       + document.querySelectorAll('[data-account][data-video-id], figure iframe[src*="cadmore"], video[src]').length
   });
