@@ -793,6 +793,7 @@
   setInterval(memory, 3000);
 
   // ---------- start ----------
+  chrome.runtime.sendMessage({ type: 'group-ensure' }).catch(() => { });   // the Paper Reader tab group, ready in this window
   (async () => {
     const st = await L.get({ readIds: {}, archived: {}, starred: {}, feedOpts: {}, feedUnreadOnly: null });
     await loadConfig();

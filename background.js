@@ -292,6 +292,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg) return;
   if (msg.type === 'pool-acquire') { acquireTab(sender.tab ? sender.tab.windowId : null, msg.url).then(id => reply({ tabId: id }), e => reply({ error: e.message })); return true; }
   if (msg.type === 'pool-release') releaseTab(msg.tabId);
+  if (msg.type === 'group-ensure' && sender.tab) locked(() => ensureGroup(sender.tab.windowId)).catch(() => { });   // Paper Feeds opened
 });
 // after a restart the group comes back with its placeholder: keep it at the start, collapsed
 chrome.runtime.onStartup.addListener(async () => {
