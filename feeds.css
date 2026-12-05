@@ -98,3 +98,7 @@ dialog .small { font-size: 12px; margin: 4px 0 0; }
 dialog::backdrop { background: #0006; }
 .keytab td { padding: 3px 12px 3px 0; font-size: 14px; }
 .keytab b, .keys b { display: inline-block; min-width: 18px; text-align: center; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; color: var(--text); font-weight: 600; }
+
+.feed .pen { visibility: hidden; color: var(--muted); font-size: 12px; }
+.feed:hover .pen { visibility: visible; }
+.feed input.ren { flex: 1; min-width: 0; font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--link); border-radius: 3px; padding: 1px 4px; }

@@ -25,7 +25,7 @@
   const LIMITS = { keepLoaded: [1, 10], prefetch: [0, 6], parallel: [1, 4], snapshots: [10, 200], keepUnread: [0, 2000], keepDays: [1, 365], refreshMin: [5, 240] };
 
   let feedUrls = [], feeds = {}, current = 'all', list = [], selId = null, query = '';
-  let readIds = {}, archived = {}, starred = {};      // id → time; archived/starred also keep a copy of the article
+  let readIds = {}, archived = {}, starred = {}, feedNames = {};   // feedNames: url → your own name for it      // id → time; archived/starred also keep a copy of the article
   const keyOf = id => { let h = 5381; for (let i = 0; i < id.length; i++) h = (h * 33 ^ id.charCodeAt(i)) >>> 0; return 'f' + h.toString(36) + id.length.toString(36); };
 
   // ---------- feeds ----------
@@ -141,7 +141,22 @@
   }
 
   // ---------- left column ----------
-  const shortName = url => (feeds[url] && feeds[url].title) || url.split('/').pop().replace(/\.xml$/, '');
+  const shortName = url => feedNames[url] || (feeds[url] && feeds[url].title) || url.split('/').pop().replace(/\.xml$/, '');
+  function renameFeed(url, row) {
+    const nm = row.querySelector('.nm'), inp = $('input', 'ren');
+    inp.value = shortName(url); inp.placeholder = (feeds[url] && feeds[url].title) || '';
+    nm.replaceWith(inp); inp.focus(); inp.select();
+    let done = false;
+    const finish = ok => {
+      if (done) return; done = true;
+      const v = inp.value.trim();
+      if (ok) { if (v && v !== ((feeds[url] && feeds[url].title) || '')) feedNames[url] = v; else delete feedNames[url]; L.set({ feedNames }); }
+      renderFeeds(); renderList(true);
+    };
+    inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); };
+    inp.onblur = () => finish(true);
+    inp.onclick = e => e.stopPropagation();
+  }
   const feedItems = url => ((feeds[url] || {}).items || []).filter(x => !archived[x.id]);
   function renderFeeds() {
     const fl = byId('flist'); fl.textContent = '';
@@ -149,7 +164,16 @@
       const r = $('div', 'feed' + (current === id ? ' sel' : '') + (err ? ' err' : '') + (cls ? ' ' + cls : ''));
       r.append($('span', 'nm', name), $('span', 'ct', err ? '!' : n ? String(n) : ''));
       if (err) r.title = 'Could not load: ' + err;
-      r.onclick = () => { current = id; renderFeeds(); renderList(); };
+      r.dataset.u = id;
+      r.onclick = e => {
+        if (e.detail === 2 && feedUrls.includes(id)) {              // double-click: rename (the first click redrew the list)
+          const now = byId('flist').querySelector('.feed[data-u="' + CSS.escape(id) + '"]');
+          if (now) renameFeed(id, now);
+          return;
+        }
+        if (current === id && e.detail > 1) return;
+        current = id; renderFeeds(); renderList();
+      };
       fl.append(r);
     };
     const unread = url => feedItems(url).filter(x => !isRead(x.id)).length;
@@ -158,7 +182,13 @@
     row('starred', '★ Starred', Object.keys(starred).length, '', 'special');
     row('archive', 'Archive', Object.keys(archived).length, '', 'special');
     fl.append($('div', 'fsep'));
-    for (const u of feedUrls) row(u, shortName(u), unread(u), (feeds[u] || {}).error);
+    for (const u of feedUrls) {
+      row(u, shortName(u), unread(u), (feeds[u] || {}).error);
+      const r = fl.lastChild, pen = $('a', 'pen', '✎');
+      pen.title = 'Rename (or double-click the name). Clear the name to go back to the feed\'s own title.';
+      pen.onclick = e => { e.stopPropagation(); renameFeed(u, r); };
+      r.insertBefore(pen, r.lastChild);
+    }
     document.title = (total ? '(' + total + ') ' : '') + 'Paper Feeds';
   }
 
@@ -602,8 +632,8 @@
 
   // ---------- start ----------
   (async () => {
-    const st = await L.get({ feedUrls: DEFAULT_FEEDS, readIds: {}, archived: {}, starred: {}, feedOpts: {}, feedUnreadOnly: null });
-    feedUrls = st.feedUrls; readIds = st.readIds; archived = st.archived; starred = st.starred;
+    const st = await L.get({ feedUrls: DEFAULT_FEEDS, readIds: {}, archived: {}, starred: {}, feedOpts: {}, feedUnreadOnly: null, feedNames: {} });
+    feedNames = st.feedNames; feedUrls = st.feedUrls; readIds = st.readIds; archived = st.archived; starred = st.starred;
     Object.assign(O, st.feedOpts);
     if (st.feedUnreadOnly != null && st.feedOpts.unreadOnly == null) O.unreadOnly = st.feedUnreadOnly;   // older setting
     const cached = await L.get(feedUrls.map(u => 'feed:' + u));
