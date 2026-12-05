@@ -282,7 +282,7 @@
     const vids = [...document.querySelectorAll('#vgrid video')].filter(v => v.readyState < 1 && !v.error && v.getAttribute('src')).length
       + document.querySelectorAll('#vgrid .loadcard:not(.idle)').length;
     const docs = [...document.querySelectorAll('.status')].filter(x => /^(Downloading|Converting|Unpacking|Loading)/.test(x.textContent)).length
-      + [...document.querySelectorAll('.doc .name')].filter(n => /checking file type/.test(n.textContent)).length;
+      + [...document.querySelectorAll('.doc .name')].filter(n => /checking file type|looking inside/.test(n.textContent)).length;
     const parts = [];
     if (vids) parts.push(vids + ' video' + (vids > 1 ? 's' : ''));
     if (docs) parts.push(docs + ' document' + (docs > 1 ? 's' : ''));
@@ -535,10 +535,21 @@
     statusEl.textContent = '';
     return out;
   }
+  const sizeMB = str => { const m = (str || '').match(/([\d.]+)\s*(KB|MB|GB)/i); if (!m) return NaN; const v = parseFloat(m[1]); return /KB/i.test(m[2]) ? v / 1024 : /GB/i.test(m[2]) ? v * 1024 : v; };
   const zipIsMedia = d => d.kind === 'zip' && /movie|video|\.MM\.|multimedia/i.test(d.name + ' ' + d.label);
 
+  // Look inside a zip without downloading it: ask for its last 64 KB (the table of contents).
+  async function peekZip(url) {
+    try {
+      const r = await fetch(url, { credentials: 'include', headers: { Range: 'bytes=-65536' } });
+      if (r.status !== 206) { try { r.body && r.body.cancel(); } catch (e) { } return null; }
+      return zipNamesFromTail(await r.arrayBuffer());
+    } catch (e) { return null; }
+  }
+  const cleanZipNames = names => names.filter(n => !/\/$/.test(n) && !/(^|\/)(__MACOSX\/|\._)/.test(n));
+
   // movie zips get a loader card in the video grid
-  D.docs.filter(zipIsMedia).forEach(d => {
+  function mediaZipCard(d) {
     const c = $('div', 'card loadcard idle');
     c.append($('div', '', d.label.length > 80 ? 'Supplementary multimedia' : d.label), $('div', 'muted', d.name + (d.size ? ' · ' + d.size : '')));
     const b = $('button', '', 'Load videos from this zip'), st = $('div', 'status');
@@ -548,7 +559,12 @@
       try {
         const files = await openZip(d, st);
         const vids = files.filter(f => isVid(f.name));
-        files.filter(f => !isVid(f.name)).forEach(f => { const a = $('a', '', 'Extra file: ' + f.name); a.href = f.url; a.download = f.name.split('/').pop(); c.append(a); });
+        files.filter(f => !isVid(f.name)).forEach(f => {
+          const ext = (f.name.match(/\.([a-z0-9]+)$/i) || [])[1] || '';
+          if (/^(pdf|docx|png|jpe?g|gif|csv|txt)$/i.test(ext) && typeof renderDoc === 'function') {
+            addZipDoc({ url: f.url, name: f.name.split('/').pop(), label: f.name.split('/').pop() + '  (from ' + d.name + ')', kind: ext.toLowerCase(), size: MB(f.size) });
+          } else { const a = $('a', '', 'Extra file: ' + f.name); a.href = f.url; a.download = f.name.split('/').pop(); c.append(a); }
+        });
         vids.forEach(f => grid.insertBefore(videoCard(f.url, '', f.name.split('/').pop()), c));
         if (!vids.length) st.textContent = 'No videos inside this zip.';
         else if (!c.querySelector('a')) c.remove(); else { b.remove(); }
@@ -558,8 +574,9 @@
       }
     };
     grid.append(c);
-    if (SET.autoZip || (d.size && /KB|MB/.test(d.size) && (parseFloat(d.size) < 80 || /KB/.test(d.size)))) b.click();
-  });
+    if (SET.autoZip || sizeMB(d.size) < 80) b.click();
+  }
+  D.docs.filter(zipIsMedia).forEach(d => mediaZipCard(d));
   countVids();
   if (!D.videos.length && !D.embeds.length && !D.docs.some(zipIsMedia)) {
     main.insertBefore($('p', 'empty', 'No supplementary videos found on this page. If the journal lists them on a separate supplementary page, open that page and click Paper Reader there.'), bar);
@@ -606,6 +623,7 @@
       try {
         if (d.kind === 'zip') {
           const files = await openZip(d, st);
+          files.filter(f => isVid(f.name)).forEach(f => videoCard(f.url, '', f.name.split('/').pop()));
           const ul = $('ul', 'ziplist');
           files.forEach(f => {
             const li = $('li'); li.append($('span', '', f.name), $('span', 'muted', MB(f.size)));
@@ -662,9 +680,38 @@
     };
     view.onclick = show;
     if (!autoOpened && /^(pdf|docx|office)$/.test(d.kind)) { autoOpened = true; show(); }
+    return { box, show };
+  }
+
+  function addZipDoc(d) {
+    if (main.contains(noDocs)) noDocs.remove();
+    docCount++; countDocs();
+    renderDoc(d);
+  }
+  function placeholder(label) {
+    const ph = $('div', 'doc'), row = $('div', 'row');
+    row.append($('span', 'kind', '…'), $('div', 'name', label));
+    ph.append(row); main.append(ph);
+    return ph;
+  }
+  function toVideoZip(d, ph, count) {
+    ph.remove(); docCount--; countDocs();
+    if (!docCount && !main.contains(noDocs)) suppH.after(noDocs);
+    const empty = document.querySelector('#videos + p.empty'); if (empty) empty.remove();
+    if (!document.querySelector('.bar')) grid.before(bar);
+    mediaZipCard(Object.assign(d, { kind: 'zip', label: d.label + (count ? '  (' + count + ' video' + (count > 1 ? 's' : '') + ' inside)' : '') }));
+  }
+  async function zipDoc(d, ph) {
+    const names = await peekZip(d.url);
+    const vids = names ? cleanZipNames(names).filter(isVid) : [];
+    if (vids.length) { toVideoZip(d, ph, vids.length); return; }
+    const r = renderDoc(d, ph);
+    // couldn't look inside (server won't send just the end): open supplementary zips anyway so their videos and PDFs show up
+    if (!names && !/source.?data|code|dataset/i.test(d.label + ' ' + d.name) && (SET.autoZip || sizeMB(d.size) < 80)) r.show();
   }
 
   docs.forEach(d => {
+    if (d.kind === 'zip') { zipDoc(d, placeholder(d.label + ' — looking inside the zip…')); return; }
     if (d.kind !== 'file') { renderDoc(d); return; }
     // no file extension (e.g. Sage "suppl1-…"): find out what it is first
     const ph = $('div', 'doc');
@@ -681,6 +728,11 @@
         if (empty) { empty.remove(); }
         if (!document.querySelector('.bar') ) grid.before(bar);
         return card;
+      }
+      if (c.kind === 'zip') {
+        if (/movie|video/i.test(d.label + ' ' + d.name)) { toVideoZip(d, ph, 0); return; }
+        zipDoc(Object.assign(d, { kind: 'zip' }), ph);
+        return;
       }
       renderDoc(Object.assign(d, { kind: c.kind === 'other' ? 'file' : c.kind }), ph);
     }).catch(() => { renderDoc(d, ph); });

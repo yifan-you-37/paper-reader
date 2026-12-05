@@ -45,3 +45,24 @@ async function zipExtract(buf, en) {
 function zipVideos(list) {
   return list.filter(z => VIDRE.test(z.name) && !(z.flags & 1) && !/(^|\/)(__MACOSX\/|\._)/.test(z.name));
 }
+
+// File names from just the end of a zip (its central directory), e.g. from a Range request for the last 64 KB.
+function zipNamesFromTail(buf) {
+  const dv = new DataView(buf), n = buf.byteLength;
+  const u16 = o => dv.getUint16(o, true), u32 = o => dv.getUint32(o, true);
+  let e = -1;
+  for (let i = n - 22; i >= 0; i--) if (u32(i) === 0x06054b50) { e = i; break; }
+  if (e < 0) return null;
+  const count = u16(e + 10), size = u32(e + 12);
+  if (count === 0xffff || size === 0xffffffff) return null;       // zip64: give up, decide later
+  let p = e - size;
+  if (p < 0) return null;
+  const td = new TextDecoder(), names = [];
+  for (let k = 0; k < count; k++) {
+    if (p + 46 > n || u32(p) !== 0x02014b50) break;
+    const nl = u16(p + 28), xl = u16(p + 30), cl = u16(p + 32);
+    names.push(td.decode(new Uint8Array(buf, p + 46, nl)));
+    p += 46 + nl + xl + cl;
+  }
+  return names;
+}

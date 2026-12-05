@@ -108,6 +108,28 @@
       });
     }
   }
+  if (!people.length && document.querySelector('[data-testid=article-author], .art-authors')) {   // MDPI
+    const labelled = {};                                   // label -> affiliation index or note
+    const affEls = document.querySelectorAll('[data-testid=article-affiliation]').length ? document.querySelectorAll('[data-testid=article-affiliation]') : document.querySelectorAll('.art-affiliations .affiliation');
+    affEls.forEach(el => {
+      const lab = clean((el.querySelector('sup, .affiliation-item') || {}).textContent);
+      const txt = textOf(el.querySelector('.m-rich-text, .affiliation-name') || el).replace(new RegExp('^' + lab.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*'), '');
+      if (/^\d+$/.test(lab)) labelled[lab] = affIdx(txt);
+      else if (lab) notes.push({ label: lab, text: txt });
+    });
+    const authEls = document.querySelectorAll('[data-testid=article-author]').length ? document.querySelectorAll('[data-testid=article-author]') : document.querySelectorAll('.art-authors .inlineblock');
+    const seen = new Set();
+    authEls.forEach(el => {
+      const n = el.querySelector('[itemprop=name], .profile-card-drop, a');
+      const name = clean(n ? n.textContent : el.textContent).replace(/[,*†‡§\d\s]+$/, '');
+      if (!name || seen.has(name)) return;
+      seen.add(name);
+      const marks = clean([...el.querySelectorAll('sup')].map(x => x.textContent).join(',')).split(/[,\s]+/).filter(Boolean);
+      const o = el.querySelector('a[href*="orcid.org"]');
+      const em = el.querySelector('a[href^="mailto:"]');
+      people.push(person(name, { marks: marks.filter(m => !/^\d+$/.test(m)), aff: marks.filter(m => /^\d+$/.test(m) && labelled[m] >= 0).map(m => labelled[m]), orcid: o ? o.href : '', email: em ? em.getAttribute('href').slice(7) : '' }));
+    });
+  }
   if (!people.length) {                                                               // Taylor & Francis
     const seen = new Set();
     document.querySelectorAll('.entryAuthor').forEach(b => {
@@ -195,13 +217,13 @@
   };
   const SUPPCTX = '[id*=suppl i],[class*=suppl i],[id*=supporting i],[class*=supporting i]';
   const figures = [], seenImg = new Set();
-  document.querySelectorAll('figure, div.figure, div.figureView').forEach(f => {
-    if (f.parentElement && f.parentElement.closest('figure, div.figure, div.figureView')) return;
+  document.querySelectorAll('figure, div.figure, div.figureView, div.html-fig-wrap').forEach(f => {
+    if (f.parentElement && f.parentElement.closest('figure, div.figure, div.figureView, div.html-fig-wrap')) return;
     if (f.closest(SUPPCTX) && !f.closest('main section[id^=sec], .article-section__content')) { /* allow inline */ }
     const img = f.querySelector('img');
     if (!img) return;
     const a = img.closest('a');
-    let src = img.getAttribute('data-lg-src') || img.getAttribute('data-large-src') || img.getAttribute('data-hi-res-src') ||
+    let src = img.getAttribute('data-lg-src') || img.getAttribute('data-large-src') || img.getAttribute('data-large') || img.getAttribute('data-hi-res-src') ||
       (a && IMGX.test(a.href) ? a.href : '') ||
       bestSrcset(f.querySelector('source[srcset],source[data-srcset]')) || bestSrcset(img) ||
       img.getAttribute('data-src') || img.getAttribute('src') || '';
@@ -210,7 +232,7 @@
     src = src.replace(/(media\.springernature\.com)\/(lw|m|w)\d+\//, '$1/full/');
     if (seenImg.has(src)) return;
     seenImg.add(src);
-    let parts = [...f.querySelectorAll('figcaption,.figcaption,.short-legend,[class*=description],[data-test=bottom-caption]')];
+    let parts = [...f.querySelectorAll('figcaption,.figcaption,.short-legend,.html-fig_description,[class*=description],[data-test=bottom-caption]')];
     parts = parts.filter(p => !parts.some(q => q !== p && q.contains(p)));
     if (!parts.length) { const c = f.querySelector('[class*=caption]'); if (c) parts = [c]; }
     let cap = [...new Set(parts.map(textOf).filter(Boolean))].join(' ');
@@ -239,7 +261,8 @@
     return fallback;
   };
   const sizeFor = a => {
-    const m = (textOf(a) + ' ' + textOf(a.closest('li,tr,td,[class*=item]') || a)).match(SIZE);
+    const own = textOf(a), box = a.closest('li,tr,td,[class*=item]');
+    const m = (own + ' ' + (box ? textOf(box).replace(own, ' ') : '')).match(SIZE);
     return m ? m[1] + ' ' + m[2].toUpperCase() : '';
   };
 
@@ -253,6 +276,13 @@
     if (VIDX.test(e)) {
       seenUrl.add(key);
       videos.push({ url: u, name: fileName(u), label: labelFor(a, ''), size: sizeFor(a) });
+    } else if (!e && /\/article\/10\.\d{4,}\/[^/]+\/s\d+$/i.test(new URL(u).pathname)) {
+      seenUrl.add(key);
+      const around = textOf(a.parentElement || a).replace(u, '').replace(/^.*?(?:downloaded at:?|available at:?)\s*/i, '').replace(/^[\s,:;.]+/, '');
+      const widgets = [...document.querySelectorAll('[data-testid=supplementary-file-name]')].map(w => clean(w.textContent));
+      const mdpiIdx = docs.filter(d => d.mdpi).length;
+      const wsize = widgets[mdpiIdx] && (widgets[mdpiIdx].match(SIZE) || []);
+      docs.push({ url: u, name: fileName(u), label: around.slice(0, 160) || 'Supplementary file ' + fileName(u), kind: 'file', size: wsize && wsize[1] ? wsize[1] + ' ' + wsize[2].toUpperCase() : '', mdpi: true });
     } else if (!e && /\/suppl_file\/|downloadSupplement/i.test(u) && !isMainPdf(u)) {
       seenUrl.add(key);
       docs.push({ url: u, name: fileName(u), label: labelFor(a, fileName(u)), kind: 'file', size: sizeFor(a) });

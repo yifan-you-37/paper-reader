@@ -29,6 +29,37 @@ async function handleClick(tab) {
 }
 
 // ---------- article pages report in (detect.js) ----------
+// ---------- toolbar icon: coloured when the page has something for the reader, grey otherwise ----------
+const ICON = { 16: 'icons/16.png', 32: 'icons/32.png', 48: 'icons/48.png', 128: 'icons/128.png' };
+const GREY = { 16: 'icons/grey-16.png', 32: 'icons/grey-32.png', 48: 'icons/grey-48.png', 128: 'icons/grey-128.png' };
+function showStatus(tabId, st, url) {
+  const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+  let useful, title;
+  if (isAggregator(url)) {
+    useful = st.article;
+    title = useful ? 'Paper Reader: open this paper on the publisher\'s site' : 'Paper Reader: no paper found on this page';
+  } else {
+    useful = st.figures > 0 || st.media > 0;
+    const found = [st.figures ? plural(st.figures, 'figure') : '', st.media ? 'supplementary files' : ''].filter(Boolean).join(', ');
+    title = useful ? 'Paper Reader: ' + found + ' found. Click to open the reader.'
+      : st.article ? 'Paper Reader: this article page shows no figures or supplementary files'
+        : 'Paper Reader: this doesn\'t look like an article page';
+  }
+  chrome.action.setIcon({ tabId, path: useful ? ICON : GREY }).catch(() => { });
+  chrome.action.setTitle({ tabId, title }).catch(() => { });
+}
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  if (info.status === 'loading') {                 // new page: grey until detect.js reports
+    chrome.action.setIcon({ tabId, path: GREY }).catch(() => { });
+    chrome.action.setBadgeText({ tabId, text: '' }).catch(() => { });
+    const ext = (tab.url || tab.pendingUrl || '').startsWith(chrome.runtime.getURL(''));
+    chrome.action.setTitle({ tabId, title: ext ? 'Paper Reader' : 'Paper Reader: checking this page…' }).catch(() => { });
+  }
+});
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (msg && msg.type === 'page-status' && sender.tab) showStatus(sender.tab.id, msg, sender.tab.url);
+});
+
 const busy = new Set();     // one decision per tab at a time (a page can report in twice)
 chrome.runtime.onMessage.addListener((msg, sender) => {
   if (!(msg && msg.type === 'article-page' && sender.tab)) return;

@@ -7,9 +7,11 @@ A Chrome extension for reading journal articles. Click the toolbar button on an 
 - the abstract
 - every figure at full size with its caption (click a figure to open the full-resolution image)
 - the supplementary videos in a grid (shown before the figures), each paused at its halfway frame, with Play all / Pause all / All to middle / All to start. The first **Play all** starts every video a few seconds in (5 by default, changeable in Settings); after that it plays from wherever each video is.
-- the supplementary documents: PDFs shown inline, Word (.docx) files converted to readable text, zips unpacked in the browser
+- the supplementary documents: PDFs shown inline, Word (.docx) files converted to readable text, zips unpacked in the browser. Zips are looked into before downloading: if they contain videos (whatever the zip is called) they go to the Videos section, and PDFs or Word files inside get their own viewer.
 
 Shortcut: **Alt+Shift+R**.
+
+The toolbar icon is **coloured** when the page has figures, videos or supplementary files for the reader, and **grey** when it doesn't (hover over it to see what was found).
 
 You can click the button while the article is still loading: the reader tab opens straight away, shows what it is waiting for, and fills in once the publisher's page is ready. While videos and documents are still downloading, the top bar shows **Still loading: …**.
 
@@ -34,6 +36,7 @@ On PubMed, PMC, Europe PMC, ResearchGate, Semantic Scholar and similar sites, cl
 | Nature / Nature Communications | supplementary movies, PDFs and source-data zips |
 | Sage (IJRR, Soft Robotics) | streaming videos are fetched as MP4 where possible, otherwise Sage's own player is embedded; supplementary files without a file extension are identified (video, PDF, Word, zip) and shown accordingly |
 | Taylor & Francis (Advanced Robotics, …) | authors with affiliations and corresponding email, figures, supplementary video |
+| MDPI (Applied Sciences, …) | authors with numbered affiliations and corresponding/equal-contribution marks, figures, supplementary zip linked as ".../s1" |
 | IEEE Xplore | opens the Supplemental Items dropdown by itself and loads the multimedia zip |
 
 Other sites that use standard `citation_*` metadata and `<figure>` markup usually work too.

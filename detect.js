@@ -1,10 +1,33 @@
-// Runs on every page. If the page looks like a journal article (or a paper on PubMed/PMC/ResearchGate…),
-// tell the background, which decides from the settings whether to open the reader.
+// Runs on every page. Reports (1) whether the page looks like a journal article, for auto-open, and
+// (2) how many figures / videos / supplementary files it has, so the toolbar icon can show whether the
+// reader is worth opening. Nothing leaves the browser; it only messages Paper Reader's own background.
 (() => {
   if (window.top !== window) return;
   const has = n => document.querySelector('meta[name="' + n + '" i], meta[property="' + n + '" i]');
-  const article = (has('citation_title') && (has('citation_doi') || has('citation_pdf_url') || has('citation_journal_title') || has('citation_author') || has('dc.identifier')))
+  const isArticle = () => !!((has('citation_title') && (has('citation_doi') || has('citation_pdf_url') || has('citation_journal_title') || has('citation_author') || has('dc.identifier')))
     || (has('dc.title') && has('dc.creator') && has('dc.identifier'))          // Science, Sage and other Atypon sites
-    || /^https:\/\/ieeexplore\.ieee\.org\/document\/\d+/.test(location.href);
-  if (article) chrome.runtime.sendMessage({ type: 'article-page', url: location.href }).catch(() => { });
+    || /^https:\/\/ieeexplore\.ieee\.org\/document\/\d+/.test(location.href));
+
+  const FIG = 'figure img, div.figure img, div.figureView img, div.html-fig-wrap img';
+  const MEDIA = /\.(mp4|m4v|mov|webm|avi|zip)(\?|#|$)|downloadSupplement|\/suppl_file\/|\/suppl\/|MediaObjects\/.*_ESM|\/article\/10\.\d+\/[^/]+\/s\d+$|\.MM\./i;
+  const count = () => ({
+    article: isArticle(),
+    figures: new Set([...document.querySelectorAll(FIG)].map(i => i.getAttribute('src') || i.getAttribute('data-src') || Math.random())).size,
+    media: [...document.querySelectorAll('a[href]')].filter(a => MEDIA.test(a.getAttribute('href'))).length
+      + document.querySelectorAll('[data-account][data-video-id], figure iframe[src*="cadmore"], video[src]').length
+  });
+  let last = '';
+  const send = () => {
+    const st = count(), k = JSON.stringify(st);
+    if (k === last) return;
+    last = k;
+    chrome.runtime.sendMessage(Object.assign({ type: 'page-status', url: location.href }, st)).catch(() => { });
+  };
+  send();
+  if (isArticle()) chrome.runtime.sendMessage({ type: 'article-page', url: location.href }).catch(() => { });
+  // pages such as IEEE add their full text after loading: keep the count current for a while
+  let t;
+  const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(send, 1200); });
+  mo.observe(document.documentElement, { childList: true, subtree: true });
+  setTimeout(() => { mo.disconnect(); send(); }, 20000);
 })();

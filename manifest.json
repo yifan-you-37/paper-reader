@@ -1,15 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Paper Reader",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "One click on a journal article: title, authors, abstract, figures with captions, supplementary videos and documents on one page.",
   "action": {
     "default_title": "Open this article in Paper Reader",
     "default_icon": {
-      "16": "icons/16.png",
-      "32": "icons/32.png",
-      "48": "icons/48.png",
-      "128": "icons/128.png"
+      "16": "icons/grey-16.png",
+      "32": "icons/grey-32.png",
+      "48": "icons/grey-48.png",
+      "128": "icons/grey-128.png"
     }
   },
   "icons": {
