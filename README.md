@@ -32,7 +32,7 @@ On PubMed, PMC, Europe PMC, ResearchGate, Semantic Scholar and similar sites, cl
 
 An Inoreader-style column view of your journal feeds: feeds on the left, articles in the middle, the reader on the right.
 Open it by right-clicking the toolbar icon → **Open paper feeds**, from the **Feeds** link in the reader, or from Settings.
-The first time, paste your feed addresses (one per line); they stay in your browser only.
+The first time, paste your feed addresses (one per line); they stay in your browser only. A line can also be a list of feeds (a `feeds.json` like robofeed's, or an OPML file): every feed in it is added, with its description under the name, and feeds are added, renamed and removed as the list changes.
 
 - Clicking an article shows the feed's abstract and figures at once. Meanwhile the publisher's page is loaded in an invisible frame inside the feeds page and read; pages that refuse that are opened as a background tab in a collapsed "Paper Reader" tab group and closed again; the full reader (videos, supplements) then replaces the preview.
 - Publishers whose pages refuse the invisible frame (bot checks, or the article missing because the frame isn't logged in) are remembered for two weeks; their articles go straight to the background tab. The **Memory** box shows how many, with a **forget** link.

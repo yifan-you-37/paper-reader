@@ -24,6 +24,7 @@
     <a id="refresh" title="Refresh feeds (r)">↻</a>
     <a id="markAll" title="Mark everything in this list as read">✓ All read</a>
   </div>
+  <div id="coldesc" class="muted" hidden></div>
   <div id="colbar2">
     <input id="search" type="search" placeholder="Search titles, authors, abstracts  ( / )" spellcheck="false">
     <label class="tog"><input type="checkbox" id="unreadOnly"> Unread only</label>
@@ -54,7 +55,7 @@
 <dialog id="feedDlg">
   <form method="dialog">
     <h3>Feeds</h3>
-    <p class="muted">One feed address per line (RSS or Atom).</p>
+    <p class="muted">One address per line: a feed (RSS or Atom), or a list of feeds (a feeds.json like robofeed's, or an OPML file). Feeds in a list are added, renamed and removed as the list changes.</p>
     <textarea id="feedText" rows="8" spellcheck="false"></textarea>
     <div class="dlgbtns"><button value="cancel">Cancel</button> <button value="save">Save</button></div>
   </form>

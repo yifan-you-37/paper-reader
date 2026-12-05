@@ -13,7 +13,7 @@ body.feeds a { cursor: pointer; text-decoration: none; }
 .sidefoot { display: flex; gap: 14px; padding: 12px 16px; border-top: 1px solid var(--line); font-size: 13px; }
 
 #col { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
-#colbar { display: flex; gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; }
+#colbar { display: flex; gap: 12px; align-items: center; padding: 10px 14px 6px; font-size: 13px; }
 #coltitle { flex: 1; font-weight: 600; color: var(--head); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #refresh { font-size: 16px; }
 .tog { color: var(--muted); white-space: nowrap; }
@@ -64,7 +64,7 @@ dialog textarea { width: 100%; font: 12px/1.5 ui-monospace, monospace; backgroun
 #mem .mrow b { font-weight: 500; color: var(--text); white-space: nowrap; }
 #mem .mtip { margin-top: 6px; font-size: 11px; line-height: 1.4; }
 
-#colbar2 { display: flex; gap: 10px; align-items: center; padding: 6px 14px 8px; border-bottom: 1px solid var(--line); font-size: 13px; }
+#colbar2 { display: flex; gap: 10px; align-items: center; padding: 2px 14px 8px; border-bottom: 1px solid var(--line); font-size: 13px; }
 #search { flex: 1; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px; font: inherit; }
 #sort { white-space: nowrap; color: var(--muted); }
 .fsep { height: 1px; background: var(--line); margin: 6px 16px; }
@@ -102,3 +102,7 @@ dialog::backdrop { background: #0006; }
 .feed .pen { visibility: hidden; color: var(--muted); font-size: 12px; }
 .feed:hover .pen { visibility: visible; }
 .feed input.ren { flex: 1; min-width: 0; font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--link); border-radius: 3px; padding: 1px 4px; }
+
+.feed.hasdesc { flex-wrap: wrap; row-gap: 0; }
+.feed .fdesc { flex-basis: 100%; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; }
+#coldesc { font-size: 12.5px; line-height: 1.4; padding: 0 14px 6px; }
