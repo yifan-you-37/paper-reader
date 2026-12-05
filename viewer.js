@@ -187,15 +187,25 @@
     return blob;
   }
   // -- minimized window (last resort) --
+// One "Paper Reader" tab group per window: reuse the one that's there, whoever made it.
+  let groupLock = Promise.resolve();
+  function intoReaderGroup(tabId, windowId) {
+    const run = groupLock.then(async () => {
+      const found = (await chrome.tabGroups.query({ windowId, title: 'Paper Reader' }))[0];
+      if (found) { await chrome.tabs.group({ groupId: found.id, tabIds: [tabId] }); return found.id; }
+      const g = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
+      await chrome.tabGroups.update(g, { title: 'Paper Reader', color: 'grey', collapsed: true });
+      return g;
+    });
+    groupLock = run.catch(() => {});
+    return run;
+  }
   async function helperWindowTab() {
     if (!helperP) helperP = (async () => {
       // a background tab, tucked into a collapsed "Paper Reader" group, so no window pops up
       const me = await chrome.tabs.getCurrent();
       const tabId = (await chrome.tabs.create({ url: D.url, active: false, windowId: me.windowId, index: me.index + 1 })).id;
-      try {
-        const g = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId: me.windowId } });
-        await chrome.tabGroups.update(g, { title: 'Paper Reader', color: 'grey', collapsed: true });
-      } catch (e) { }
+      try { await intoReaderGroup(tabId, me.windowId); } catch (e) { }
       helperId = tabId;
       await chrome.storage.session.set({ ['helper:' + tabId]: 1 });     // so auto-open leaves it alone
       const want = originOf(D.url);

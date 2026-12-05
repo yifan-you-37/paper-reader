@@ -216,7 +216,21 @@ chrome.tabs.onRemoved.addListener(async tabId => {
 // ---------- Feeds page: articles that can't be read in a frame ----------
 // Opened as background tabs in a collapsed "Paper Reader" tab group of the feeds window, read with
 // extract.js like a normal article, and closed again.
-const loader = { queue: [], running: new Map(), group: {} };
+const loader = { queue: [], running: new Map() };
+// One "Paper Reader" tab group per window: reuse the one that's there, whoever made it.
+let groupLock = Promise.resolve();
+function intoReaderGroup(tabId, windowId) {
+  const run = groupLock.then(async () => {
+    const found = (await chrome.tabGroups.query({ windowId, title: 'Paper Reader' }))[0];
+    if (found) { await chrome.tabs.group({ groupId: found.id, tabIds: [tabId] }); return found.id; }
+    const g = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
+    await chrome.tabGroups.update(g, { title: 'Paper Reader', color: 'grey', collapsed: true });
+    return g;
+  });
+  groupLock = run.catch(() => {});
+  return run;
+}
+
 const LOADER_MAX = 2;            // pages loading at once
 chrome.runtime.onMessage.addListener((msg, sender) => {
   if (!msg) return;
@@ -237,14 +251,7 @@ function feedLoad(url, key, front, windowId) {
 }
 async function loaderTab(url, windowId) {
   const t = await chrome.tabs.create(Object.assign({ url, active: false }, windowId ? { windowId } : {}));
-  try {                                                        // tuck it into a collapsed group so it stays out of sight
-    const g = loader.group[t.windowId];
-    let groupId;
-    try { groupId = await chrome.tabs.group(g != null ? { groupId: g, tabIds: [t.id] } : { tabIds: [t.id], createProperties: { windowId: t.windowId } }); }
-    catch (e) { groupId = await chrome.tabs.group({ tabIds: [t.id], createProperties: { windowId: t.windowId } }); }
-    loader.group[t.windowId] = groupId;
-    await chrome.tabGroups.update(groupId, { title: 'Paper Reader', color: 'grey', collapsed: true });
-  } catch (e) { }
+  try { await intoReaderGroup(t.id, t.windowId); } catch (e) { }        // tuck it into the collapsed group, out of sight
   return t.id;
 }
 function pumpLoader() {
