@@ -14,8 +14,10 @@ function fail(tabId, msg) {
 }
 
 // ---------- toolbar button ----------
+const isOwnPage = u => (u || '').startsWith(chrome.runtime.getURL(''));
 chrome.action.onClicked.addListener(tab => handleClick(tab));
 async function handleClick(tab) {
+  if (isOwnPage(tab.url || tab.pendingUrl)) return;   // already in the reader (or settings): nothing to do
   try {
     if (isAggregator(tab.url)) {
       const doi = await findDoi(tab.id);
@@ -49,11 +51,13 @@ function showStatus(tabId, st, url) {
   chrome.action.setTitle({ tabId, title }).catch(() => { });
 }
 chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
-  if (info.status === 'loading') {                 // new page: grey until detect.js reports
-    chrome.action.setIcon({ tabId, path: GREY }).catch(() => { });
+  if (info.status === 'loading' || info.status === 'complete') {
+    const ext = isOwnPage(tab.url || tab.pendingUrl);
+    if (info.status === 'complete' && !ext) return;  // web pages: detect.js decides once it has looked
     chrome.action.setBadgeText({ tabId, text: '' }).catch(() => { });
-    const ext = (tab.url || tab.pendingUrl || '').startsWith(chrome.runtime.getURL(''));
-    chrome.action.setTitle({ tabId, title: ext ? 'Paper Reader' : 'Paper Reader: checking this page…' }).catch(() => { });
+    // the reader and settings pages are ours: keep the icon coloured; web pages: grey until detect.js reports
+    chrome.action.setIcon({ tabId, path: ext ? ICON : GREY }).catch(() => { });
+    chrome.action.setTitle({ tabId, title: ext ? 'Paper Reader: you\'re in the reader' : 'Paper Reader: checking this page…' }).catch(() => { });
   }
 });
 chrome.runtime.onMessage.addListener((msg, sender) => {
