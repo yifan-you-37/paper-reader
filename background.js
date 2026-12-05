@@ -77,6 +77,11 @@ async function onArticlePage(tab, st) {
   const id = tab.id, url = norm(tab.url);
   const worthIt = !!st && (st.figures > 0 || st.media > 0);       // the icon would be coloured
   if ((await S.get('helper:' + id))['helper:' + id]) return;          // our own background tab
+  const nk = 'noauto:' + id, na = (await S.get(nk))[nk];
+  if (na) {                                                              // opened from the reader or Paper Feeds: leave it as it is
+    await S.remove(nk);
+    if (Date.now() - na < 180000) { await S.set({ ['shown:' + id + ':' + url]: 1 }); return; }
+  }
   const pk = 'pending:' + id, pending = (await S.get(pk))[pk];
   if (pending) {                                                         // we sent this tab here from PubMed etc.
     if (Date.now() - pending.t > 90000) { await S.remove(pk); return; }
@@ -209,7 +214,7 @@ async function allowEmbeds(viewerTabId, articleUrl) {
 chrome.tabs.onRemoved.addListener(async tabId => {
   chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [tabId * 2 + 1, tabId * 2 + 2] }).catch(() => { });
   const all = await S.get(null);
-  const drop = Object.keys(all).filter(k => k === 'helper:' + tabId || k === 'pending:' + tabId || k.startsWith('shown:' + tabId + ':'));
+  const drop = Object.keys(all).filter(k => k === 'helper:' + tabId || k === 'pending:' + tabId || k === 'noauto:' + tabId || k.startsWith('shown:' + tabId + ':'));
   if (drop.length) S.remove(drop);
 });
 

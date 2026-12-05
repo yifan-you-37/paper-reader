@@ -568,7 +568,7 @@
   byId('aRead').onclick = () => { const it = selItem(); if (it) setRead(it.id, !isRead(it.id)); };
   byId('aStar').onclick = () => { const it = selItem(); if (it) setStar(it, !starred[it.id]); };
   byId('aArch').onclick = () => { const it = selItem(); if (it) setArchived(it, !archived[it.id]); };
-  byId('aPub').onclick = () => { const it = selItem(); if (it) chrome.tabs.create({ url: it.pub }); };
+  byId('aPub').onclick = () => { const it = selItem(); if (it) openPlain(it.pub); };
   byId('aTab').onclick = () => openReaderTab();
   byId('aPdf').onclick = () => openMyPdf();
   async function openMyPdf() {
@@ -613,7 +613,7 @@
     else if (k === 'm' && it) setRead(it.id, !isRead(it.id));
     else if (k === 's' && it) setStar(it, !starred[it.id]);
     else if (k === 'e' && it) setArchived(it, !archived[it.id]);
-    else if (k === 'o' && it) chrome.tabs.create({ url: it.pub, active: !shift });
+    else if (k === 'o' && it) openPlain(it.pub, !shift);
     else if (k === 'v' && it) openReaderTab();
     else if (k === 'f' && it && it.zotero && it.zotero.att) openMyPdf();
     else if (k === 'r') refresh();
@@ -643,6 +643,26 @@
     flash(ids.length + ' marked read. ', () => { for (const id of ids) delete readIds[id]; save(); renderFeeds(); renderList(true); });
   };
   byId('openSettings').onclick = () => openSettings();
+  // Pages you open from here are for reading as they are: mark the tab so auto-open leaves it alone
+  // (the mark is set before the page loads, and is used up by the first article page in that tab).
+  async function openPlain(url, active = true) {
+    const t = await chrome.tabs.create({ url: 'about:blank', active });
+    try { await chrome.storage.session.set({ ['noauto:' + t.id]: Date.now() }); } catch (e) { }
+    await chrome.tabs.update(t.id, { url });
+    return t;
+  }
+
+  // links to web pages: open them through openPlain (new tab, or ⌘/Ctrl/middle-click for a background tab)
+  const linkClick = ev => {
+    const a = ev.target && ev.target.closest && ev.target.closest('a[href^="http"]');
+    if (!a || ev.defaultPrevented || ev.button > 1) return;
+    const bg = ev.metaKey || ev.ctrlKey || ev.button === 1;
+    if (!bg && a.target !== '_blank' && a.onclick) return;
+    ev.preventDefault();
+    openPlain(a.href, !bg);
+  };
+  document.addEventListener('click', linkClick, true);
+  document.addEventListener('auxclick', linkClick, true);
   function openManage() { chrome.tabs.create({ url: chrome.runtime.getURL('manage.html') }); }
   byId('editFeeds').onclick = openManage;
   byId('helpBtn').onclick = () => byId('helpDlg').showModal();

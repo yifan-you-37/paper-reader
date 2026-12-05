@@ -200,6 +200,14 @@
     groupLock = run.catch(() => {});
     return run;
   }
+  // Pages you open from here are for reading as they are: mark the tab so auto-open leaves it alone
+  // (the mark is set before the page loads, and is used up by the first article page in that tab).
+  async function openPlain(url, active = true) {
+    const t = await chrome.tabs.create({ url: 'about:blank', active });
+    try { await chrome.storage.session.set({ ['noauto:' + t.id]: Date.now() }); } catch (e) { }
+    await chrome.tabs.update(t.id, { url });
+    return t;
+  }
   async function helperWindowTab() {
     if (!helperP) helperP = (async () => {
       // a background tab, tucked into a collapsed "Paper Reader" group, so no window pops up
@@ -299,7 +307,7 @@
   // Original: the publisher's page. Switch to its tab if it is still open; otherwise open it in this tab.
   // fromBack: the browser's Back button brought us here, so a reader opened in its own tab closes itself.
   async function goPublisher(fromBack) {
-    if (EMBED) { chrome.tabs.create({ url: D.url }); return; }
+    if (EMBED) { openPlain(D.url); return; }
     let me = null;
     try {
       const want = new URL(D.url); want.hash = '';
@@ -312,11 +320,29 @@
           return;
         }
       }
-      await chrome.storage.session.set({ ['shown:' + me.id + ':' + want.href]: 1 });     // don't bounce back into the reader
+      await chrome.storage.session.set({ ['shown:' + me.id + ':' + want.href]: 1, ['noauto:' + me.id]: Date.now() });     // don't bounce back into the reader
       await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [me.id * 2 + 1, me.id * 2 + 2] });
     } catch (e) { }
     if (fromBack) location.replace(D.url); else location.href = D.url;
   }
+  const SAMETAB = !EMBED;
+  async function sameTab(ev, a) {                         // a plain link that replaces this reader tab
+    ev.preventDefault();
+    try { const me = await chrome.tabs.getCurrent(); await chrome.storage.session.set({ ['noauto:' + me.id]: Date.now() }); } catch (e) { }
+    location.href = a.href;
+  }
+
+  // links to web pages: open them through openPlain (new tab, or ⌘/Ctrl/middle-click for a background tab)
+  const linkClick = ev => {
+    const a = ev.target && ev.target.closest && ev.target.closest('a[href^="http"]');
+    if (!a || ev.defaultPrevented || ev.button > 1) return;
+    const bg = ev.metaKey || ev.ctrlKey || ev.button === 1;
+    if (!bg && a.target !== '_blank' && (a.onclick || SAMETAB)) return SAMETAB && !a.onclick ? sameTab(ev, a) : undefined;
+    ev.preventDefault();
+    openPlain(a.href, !bg);
+  };
+  document.addEventListener('click', linkClick, true);
+  document.addEventListener('auxclick', linkClick, true);
   const orig = $('a', '', 'Original'); orig.href = D.url; orig.title = 'The publisher\'s page for this article';
   orig.onclick = (ev) => {
     if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button === 1) return;   // let ⌘-click open a new tab as usual
