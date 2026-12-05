@@ -1,5 +1,20 @@
 /* Three columns like Inoreader's column view: feeds | articles | reader */
-body.feeds { display: grid; grid-template-columns: 220px 380px 1fr; height: 100vh; overflow: hidden; }
+body.feeds { --side: 220px; --col: 380px; display: grid; grid-template-columns: var(--side) var(--col) 1fr; height: 100vh; overflow: hidden; }
+/* resizable columns */
+#side, #col { position: relative; }
+.resizer { position: absolute; top: 0; right: -4px; width: 8px; height: 100%; cursor: col-resize; z-index: 5; }
+.resizer:hover, .resizer.drag { background: linear-gradient(to right, transparent 3px, var(--link) 3px, var(--link) 5px, transparent 5px); opacity: .6; }
+body.resizing { cursor: col-resize; user-select: none; }
+body.resizing iframe { pointer-events: none; }
+/* feeds column folded away (dragged narrow, or a narrow window) */
+body.noside { grid-template-columns: 0 var(--col) 1fr; }
+body.noside #side { visibility: hidden; border: 0; }
+#showSide { font-size: 16px; color: var(--muted); }
+/* narrow article list: drop thumbnails, then the meta line */
+body.narrowlist .it img { display: none; }
+body.narrowlist #colbar2 .tog { display: none; }
+body.tinylist .it .mt { display: none; }
+body.tinylist .it .ti { font-size: 13px; }
 body.feeds a { cursor: pointer; text-decoration: none; }
 #side { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
 .brand { font-weight: 700; color: var(--head); padding: 14px 16px 10px; }
@@ -128,3 +143,7 @@ dialog::backdrop { background: #0006; }
 #libbar .x { background: transparent; color: #fff; opacity: .8; }
 #libbar.min { top: auto; bottom: 12px; left: auto; right: 12px; transform: none; padding: 5px 8px 5px 12px; }
 #libbar.min .x { display: none; }
+
+/* narrow window: the feeds slide over the list when you click ☰ */
+body.noside.peek #side { visibility: visible; position: fixed; left: 0; top: 0; bottom: 0; width: 240px; z-index: 30; box-shadow: 4px 0 16px rgba(0,0,0,.25); border-right: 1px solid var(--line); }
+#side { grid-column: 1; grid-row: 1; } #col { grid-column: 2; grid-row: 1; } #pane { grid-column: 3; grid-row: 1; }

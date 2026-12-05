@@ -124,6 +124,8 @@ Sign-in is never done for you and never happens out of sight. When Paper Feeds o
 
 Some publishers (IEEE Xplore especially) sometimes come back as an empty page through the proxy. Paper Reader says so: in Paper Feeds the article pane offers **Read it without the proxy**, **Always skip the proxy for** that site (adds the site and its DOI prefix to the skip list), or opening it in a tab; on a page you opened yourself, a small notice offers the same plus **Reload**.
 
+Whenever a read through the proxy fails (an empty page, or the proxy's own error such as a site it isn't set up for), the pane says what went wrong and still shows what the feed itself provides (title, authors, abstract, publisher link), with **Try again** and **Read it without the proxy**.
+
 ## Background reading
 
 Paper Feeds reads articles in an invisible frame first; papers read that way never get a tab. Only when that can't work (bot checks, sites that refuse frames, pages that need your sign-in cookies) does a paper get a background tab: it opens inside the collapsed **Paper Reader** group at the start of the tab bar (after pinned tabs) and closes when the paper has been read. The group itself stays: Chrome removes a group with its last tab, so one small placeholder tab keeps it there (you don't see it while the group is collapsed).
@@ -140,3 +142,7 @@ One page with four tabs (the reader's **Settings** link opens it on Reader; **Ma
 - **Feeds**: your feeds (order, names, show/hide), adding feeds and feed lists, and the Paper Feeds page itself (refresh, unread counts, read-ahead, memory, old articles).
 - **Zotero**: Zotero collections and the WebDAV login for your own PDFs.
 - **Library proxy**: the proxy prefix and the sites that skip it.
+
+## Paper Feeds layout
+
+Drag the borders between the columns to resize the feed list and the article list (double-click a border for the default width); the widths are remembered. Drag the feed list narrow and it folds away behind ☰; a narrow article list drops thumbnails, then the second line. In a narrow window (under 900 px) the feeds fold away by themselves and ☰ slides them over the list.

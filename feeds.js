@@ -174,7 +174,7 @@
       r.dataset.u = id;
       r.onclick = e => {
         if (current === id && e.detail > 1) return;
-        current = id; renderFeeds(); renderList();
+        current = id; document.body.classList.remove('peek'); renderFeeds(); renderList();
       };
       fl.append(r);
     };
@@ -327,9 +327,8 @@
   function proxyEmpty(slot, it, v) {
     if (hasPdf(it)) return showPdf(slot, 'The library proxy sent an empty page.');
     const host = FeedLib.unproxiedHost(v.url, P) || 'this site';
-    if (slot.pv) { slot.pv.remove(); slot.pv = null; }
-    if (slot.bar) slot.bar.remove();
-    const bar = $('div', 'loadbar bad'), m = $('span', 'msg', 'The library proxy sent back an empty page for ' + host + '. This happens with some publishers (IEEE Xplore especially). ');
+    const m = feedFallback(slot, it), bar = slot.bar;
+    m.append('The library proxy sent back an empty page for ' + host + ' (this happens with some publishers, IEEE Xplore especially). Below is what the feed provides. ');
     const direct = $('a', '', 'Read it without the proxy');
     direct.onclick = async () => { bar.className = 'loadbar'; m.textContent = STEP.page; await S.remove(slot.key); load(it, true, true); };
     const doi = (/doi\.org\/(10\.\d+)\//.exec(it.pub || '') || [])[1];
@@ -338,7 +337,6 @@
     always.onclick = async () => { await FeedLib.skipProxyFor([host !== 'this site' && host, doi]); direct.onclick(); };
     const tab = $('a', '', 'Open through the proxy in a tab ↗'); tab.onclick = () => openPlain(viaProxy(it.pub));
     m.append(direct, ' · ', always, ' · ', tab);
-    bar.append(m); slot.el.append(bar); slot.bar = bar;
   }
   async function showPdf(slot, why) {
     if (slot.pdf) return;
@@ -361,13 +359,23 @@
       if (slot.item.pub) { const a = $('a', '', 'Publisher\'s page ↗'); a.href = slot.item.pub; a.target = '_blank'; bar.querySelector('.msg').append(a); }
     }
   }
+  // the feed's own title, authors and abstract under an error message, so the pane is never empty
+  function feedFallback(slot, it) {
+    if (slot.frame) { slot.frame.src = 'about:blank'; slot.frame.remove(); slot.frame = null; }
+    if (!slot.pv) { if (slot.bar) slot.bar.remove(); slot.bar = null; makePreview(it, slot); }
+    const m = slot.bar.querySelector('.msg'); slot.bar.className = 'loadbar bad';
+    const sp = slot.bar.querySelector('.spin'); if (sp) sp.remove();
+    m.textContent = '';
+    return m;
+  }
+  const viaTheProxy = it => P.proxyOn && viaProxy(it.pub) !== it.pub;
   function slotFail(slot, it, msg) {
     if (hasPdf(it)) return showPdf(slot, 'The publisher\'s page couldn\'t be read.');
-    if (!slot.bar) return;
-    slot.bar.className = 'loadbar bad';
-    const m = slot.bar.querySelector('.msg'); m.textContent = 'Could not read the publisher\'s page (' + msg + '). ';
-    const retry = $('a', '', 'Try again'); retry.onclick = () => { slot.bar.className = 'loadbar'; m.textContent = STEP.page; load(it, true); };
+    const m = feedFallback(slot, it);
+    m.append('Could not read the publisher\'s page' + (viaTheProxy(it) ? ' through the library proxy' : '') + ' (' + msg + '). Below is what the feed provides. ');
+    const retry = $('a', '', 'Try again'); retry.onclick = async () => { slot.bar.className = 'loadbar'; m.textContent = STEP.page; await S.remove(slot.key); load(it, true); };
     m.append(retry);
+    if (viaTheProxy(it)) { const d = $('a', '', 'Read it without the proxy'); d.onclick = async () => { slot.bar.className = 'loadbar'; m.textContent = STEP.page; await S.remove(slot.key); load(it, true, true); }; m.append(' · ', d); }
   }
   async function load(it, front, direct) {
     const key = keyOf(it.id);
@@ -791,6 +799,49 @@
     box.append($('div', 'mtip', 'Streaming videos and the page itself aren\'t counted. Chrome\'s Task Manager (Window ▸ Task Manager) shows the full figure.'));
   }
   setInterval(memory, 3000);
+
+  // ---------- column widths (drag the borders; remembered) ----------
+  const LAY = { side: 220, col: 380 }, SIDE_MIN = 150, COL_MIN = 220, PANE_MIN = 380;
+  const lay = Object.assign({}, LAY, { sideHidden: false });
+  function paintLayout() {
+    const w = innerWidth, narrowWin = w < 900;                       // small window: feeds fold away by themselves
+    const hideSide = lay.sideHidden || narrowWin;
+    const side = hideSide ? 0 : Math.max(SIDE_MIN, Math.min(lay.side, w * .3));
+    const col = Math.max(COL_MIN, Math.min(lay.col, w - side - PANE_MIN));
+    document.body.style.setProperty('--side', side + 'px');
+    document.body.style.setProperty('--col', col + 'px');
+    document.body.classList.toggle('noside', hideSide);
+    document.body.classList.toggle('narrowlist', col < 320);
+    document.body.classList.toggle('tinylist', col < 260);
+    byId('showSide').hidden = !hideSide;
+    byId('showSide').title = narrowWin && !lay.sideHidden ? 'The window is narrow: feeds are folded away. Widen it, or click to pick a feed' : 'Show the feeds';
+  }
+  const saveLayout = () => L.set({ layout: { side: lay.side, col: lay.col, sideHidden: lay.sideHidden } });
+  function dragBorder(handle, which) {
+    handle.addEventListener('pointerdown', e => {
+      e.preventDefault(); handle.setPointerCapture(e.pointerId);
+      handle.classList.add('drag'); document.body.classList.add('resizing');
+      const x0 = e.clientX, w0 = which === 'side' ? lay.side : lay.col;
+      const move = ev => {
+        const w = w0 + ev.clientX - x0;
+        if (which === 'side') { lay.sideHidden = w < SIDE_MIN - 40; lay.side = lay.sideHidden ? w0 : Math.max(SIDE_MIN, w); }   // folded: ☰ brings back the width you had
+        else lay.col = Math.max(COL_MIN, w);
+        paintLayout();
+      };
+      const up = () => { handle.removeEventListener('pointermove', move); handle.classList.remove('drag'); document.body.classList.remove('resizing'); saveLayout(); };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', up, { once: true });
+    });
+    handle.ondblclick = () => { lay[which] = LAY[which]; if (which === 'side') lay.sideHidden = false; paintLayout(); saveLayout(); };
+  }
+  dragBorder(byId('rsSide'), 'side'); dragBorder(byId('rsCol'), 'col');
+  byId('showSide').onclick = () => {
+    if (innerWidth < 900 && !lay.sideHidden) { document.body.classList.toggle('peek'); return; }   // narrow window: show over the list
+    lay.sideHidden = false; if (lay.side < SIDE_MIN) lay.side = LAY.side; paintLayout(); saveLayout();
+  };
+  addEventListener('resize', paintLayout);
+  L.get({ layout: {} }).then(r => { Object.assign(lay, r.layout); paintLayout(); });
+  paintLayout();
 
   // ---------- start ----------
   chrome.runtime.sendMessage({ type: 'group-ensure' }).catch(() => { });   // the Paper Reader tab group, ready in this window

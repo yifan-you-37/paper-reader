@@ -439,7 +439,15 @@ async function runFeedJob(job) {
       const t = await chrome.tabs.get(tabId);
       if (p.proxyOn && isSignin(t.url || '', p)) {           // the library wants you to sign in: don't wait it out
         signinAt = signinAt || Date.now();
-        if (Date.now() - signinAt > 1500) { await put({ pending: true, step: 'signin' }); await needSignin(job); return; }
+        if (Date.now() - signinAt > 1500) {
+          // a sign-in page, or the proxy's own error page (e.g. a site it isn't set up for)?
+          let pg = { pw: true, text: '' };
+          try { const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: () => ({ pw: !!document.querySelector('input[type=password]'), text: ((document.body && document.body.innerText) || '').trim().slice(0, 500) }) }); pg = r.result || pg; } catch (e) { }
+          let onProxy = false; try { onProxy = new URL(t.url).hostname === new URL(p.proxyPrefix).hostname; } catch (e) { }
+          if (onProxy && !pg.pw && pg.text && !/sign ?in|log ?in|calnet|password/i.test(pg.text))
+            throw new Error('the library proxy said: ' + pg.text.split(/\n+/).filter(Boolean).slice(0, 2).join(' ').slice(0, 220));
+          await put({ pending: true, step: 'signin' }); await needSignin(job); return;
+        }
         await sleep(250); continue;
       }
       signinAt = 0;
@@ -463,7 +471,7 @@ async function runFeedJob(job) {
 
 // Right-click the toolbar icon → "Open paper feeds"
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({ id: 'feeds', title: 'Open paper feeds', contexts: ['action'] }, () => void chrome.runtime.lastError);
+  chrome.contextMenus.removeAll(() => chrome.contextMenus.create({ id: 'feeds', title: 'Open Paper Feeds', contexts: ['action'] }, () => void chrome.runtime.lastError));
 });
 chrome.contextMenus.onClicked.addListener(info => {
   if (info.menuItemId === 'feeds') chrome.tabs.create({ url: chrome.runtime.getURL('feeds.html') });
