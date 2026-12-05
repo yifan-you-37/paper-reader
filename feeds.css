@@ -117,7 +117,7 @@ dialog::backdrop { background: #0006; }
 #actions button[hidden] { display: none; }
 
 /* Zotero collections in the left column */
-.feed.zot .nm::before { content: 'Z'; display: inline-block; width: 14px; height: 14px; margin-right: 7px; border-radius: 3px; background: #cc2936; color: #fff; font: 700 10px/14px system-ui, sans-serif; text-align: center; vertical-align: 1px; }
+.feed.zot .nm::before { content: 'Z'; display: inline-block; width: 14px; height: 14px; margin-right: 7px; border-radius: 3px; background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); font: 600 10px/14px system-ui, sans-serif; text-align: center; vertical-align: 1px; }
 .slot iframe.snapshot { background: #fff; }
 
 /* library sign-in banner */

@@ -28,7 +28,7 @@ body.setpage [hidden] { display: none !important; }
 .fr .nmIn:hover, .fr .nmIn:focus { border-color: var(--line); background: var(--bg); }
 .fr .desc { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fr .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 0 7px; white-space: nowrap; }
-.fr .tag.z { color: #c0392b; border-color: #c0392b66; }
+.fr .tag.z { color: var(--muted); }
 .fr .x { color: var(--muted); font-size: 16px; padding: 0 4px; }
 .fr .x:hover { color: var(--bad); }
 .fr.dragging { opacity: .4; }

@@ -451,7 +451,9 @@
     if ((D.affs || []).length) {
       const ol = $(many ? 'ol' : 'ul', 'affs' + (many ? '' : ' single'));
       D.affs.forEach(a => ol.append($('li', '', a)));
-      main.append(ol);
+      const fold = $('details', 'affold'), sum = $('summary', '', many ? D.affs.length + ' affiliations' : 'Affiliation');
+      fold.append(sum, ol);                       // folded: click to see where the authors are from
+      main.append(fold);
     }
     const extra = (D.notes || []).filter(n => !/correspond|to whom|contributed equally|equal contribution|equally to this work/i.test(n.text) && !people.some(p => p.corr && p.email && n.text.includes(p.email)));
     extra.forEach(n => main.append($('div', 'anote', (n.label ? n.label + ' ' : '') + n.text)));

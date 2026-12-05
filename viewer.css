@@ -31,7 +31,8 @@ h1 { font-size: 27px; line-height: 1.25; margin: 6px 0 10px; color: var(--head);
 .authors { color: var(--authors); line-height: 1.7; }
 .authors sup { font-size: 11px; margin-left: 1px; color: var(--muted); }
 .authors sup .mk { margin-left: 2px; color: var(--link); text-decoration: none; }
-.authors sup .orcid { margin-left: 3px; font-size: 9px; font-weight: 700; color: #fff; background: #a6ce39; border-radius: 50%; padding: 1px 3px; text-decoration: none; vertical-align: 1px; }
+.authors sup .orcid { margin-left: 3px; font-size: 9px; font-weight: 600; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); border-radius: 50%; padding: 1px 3px; text-decoration: none; vertical-align: 1px; }
+.authors sup .orcid:hover { color: var(--text); }
 .legend { font-size: 12px; color: var(--muted); margin-top: 4px; }
 .affs { font-size: 13px; color: var(--muted); margin: 10px 0 0; padding-left: 22px; }
 .affs.single { list-style: none; padding-left: 0; }
@@ -120,3 +121,9 @@ html.embed #nav { padding: 8px 20px; }
 .settings .field { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 4px 26px; }
 .settings .field input[type=text], .settings .field textarea { font: 13px/1.4 ui-monospace, Menlo, monospace; padding: 5px 7px; width: 100%; max-width: 560px; box-sizing: border-box; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 4px; }
 .settings .field button { align-self: flex-start; margin-top: 4px; }
+
+/* affiliations, folded */
+.affold { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+.affold summary { cursor: pointer; width: fit-content; user-select: none; }
+.affold summary:hover { color: var(--text); }
+.affold .affs { margin-top: 4px; }

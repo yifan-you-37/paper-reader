@@ -84,7 +84,7 @@
       try {
         if (FeedLib.isZotero(url)) {                 // a Zotero collection: shows exactly what's in it now
           const pick = zpick(url);
-          if (!pick || !cfg.zotero.key) throw new Error('Zotero isn\'t connected (Manage feeds)');
+          if (!pick || !cfg.zotero.key) throw new Error('Zotero isn\'t connected (Settings › Zotero)');
           const f = await FeedLib.zoteroFeed(pick, cfg.zotero.key, feeds[url]);
           f.fetched = Date.now();
           feeds[url] = f; await L.set({ ['feed:' + url]: f });
@@ -699,7 +699,6 @@
     else chrome.tabs.create({ url: base + '#' + tab });
   }
 
-  byId('editFeeds').onclick = openManage;
   byId('helpBtn').onclick = () => byId('helpDlg').showModal();
 
   // Manage feeds (in another tab) changed something: follow along
