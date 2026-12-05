@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Paper Feeds</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="viewer.css">
+<link rel="stylesheet" href="feeds.css">
+</head>
+<body class="feeds">
+<aside id="side">
+  <div class="brand">Paper Feeds</div>
+  <div id="flist"></div>
+  <div class="sidefoot">
+    <a id="editFeeds">Edit feeds</a>
+    <a id="openSettings">Settings</a>
+  </div>
+</aside>
+<section id="col">
+  <div id="colbar">
+    <span id="coltitle">All articles</span>
+    <label class="tog"><input type="checkbox" id="unreadOnly"> Unread only</label>
+    <a id="refresh" title="Refresh feeds (r)">↻</a>
+    <a id="markAll" title="Mark everything in this list as read">✓ All read</a>
+  </div>
+  <div id="status" class="muted"></div>
+  <div id="ilist"></div>
+</section>
+<section id="pane">
+  <div id="empty" class="muted">
+    <p>Pick an article on the left.</p>
+    <p class="keys"><b>j</b> / <b>k</b> next / previous · <b>m</b> read / unread · <b>o</b> publisher's page · <b>r</b> refresh</p>
+  </div>
+</section>
+<dialog id="feedDlg">
+  <form method="dialog">
+    <h3>Feeds</h3>
+    <p class="muted">One feed address per line (RSS or Atom).</p>
+    <textarea id="feedText" rows="8" spellcheck="false"></textarea>
+    <div class="dlgbtns"><button value="cancel">Cancel</button> <button id="saveFeeds" value="save">Save</button></div>
+  </form>
+</dialog>
+<script src="feeds.js"></script>
+</body>
+</html>

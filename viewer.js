@@ -2,6 +2,17 @@
   const $ = (t, cls, txt) => { const e = document.createElement(t); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const main = document.getElementById('main'), nav = document.getElementById('nav');
   const key = new URLSearchParams(location.search).get('k');
+  const EMBED = new URLSearchParams(location.search).has('embed');   // shown inside the feeds page
+  if (EMBED) {
+    document.documentElement.classList.add('embed');
+    addEventListener('message', e => {                   // the feeds page hides this article: stop its videos
+      if (e.origin === location.origin && e.data === 'pr-pause') document.querySelectorAll('video').forEach(v => v.pause());
+    });
+    addEventListener('keydown', e => {                   // feed shortcuts still work while this pane has focus
+      if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '')) return;
+      if (/^[jkmnpro]$/.test(e.key)) { e.preventDefault(); parent.postMessage({ prKey: e.key, shift: e.shiftKey }, location.origin); }
+    });
+  }
   const store = key ? await chrome.storage.session.get(key) : {};
   let D = store[key];
   main.textContent = '';
@@ -274,6 +285,7 @@
   // Original: the publisher's page. Switch to its tab if it is still open; otherwise open it in this tab.
   // fromBack: the browser's Back button brought us here, so a reader opened in its own tab closes itself.
   async function goPublisher(fromBack) {
+    if (EMBED) { chrome.tabs.create({ url: D.url }); return; }
     let me = null;
     try {
       const want = new URL(D.url); want.hash = '';
@@ -307,8 +319,10 @@
     backArmed = true;
     history.pushState({ pr: 'back' }, '');
   };
-  addEventListener('pointerdown', armBack, true);
-  addEventListener('keydown', armBack, true);
+  if (!EMBED) {
+    addEventListener('pointerdown', armBack, true);
+    addEventListener('keydown', armBack, true);
+  }
   addEventListener('popstate', e => {
     if (backArmed && !(e.state && e.state.pr)) { backArmed = false; goPublisher(true); }
   });
@@ -328,6 +342,7 @@
     if (docs) parts.push(docs + ' document' + (docs > 1 ? 's' : ''));
     busyEl.textContent = parts.length ? 'Still loading: ' + parts.join(', ') : '';
   }, 600);
+  if (!EMBED) { const fd = $('a', '', 'Feeds'); fd.href = chrome.runtime.getURL('feeds.html'); fd.title = 'Your journal feeds'; nav.append(fd); }
   const gear = $('a', '', 'Settings'); gear.onclick = () => chrome.runtime.openOptionsPage(); nav.append(gear);
 
   // ---------- update check (compares with the manifest on GitHub) ----------

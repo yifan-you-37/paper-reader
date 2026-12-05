@@ -96,3 +96,7 @@ button:hover, .btn:hover { background: var(--btn-hover); }
 .sizer input[type=range] { width: 140px; accent-color: var(--link); }
 .sizer .preset { padding: 3px 8px; min-width: 28px; }
 .sizer .preset.on { border-color: var(--link); color: var(--link); }
+
+/* the reader inside the right pane */
+html.embed main { padding-top: 18px; }
+html.embed #nav { padding: 8px 20px; }

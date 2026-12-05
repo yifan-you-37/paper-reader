@@ -1,0 +1,59 @@
+/* Three columns like Inoreader's column view: feeds | articles | reader */
+body.feeds { display: grid; grid-template-columns: 220px 380px 1fr; height: 100vh; overflow: hidden; }
+body.feeds a { cursor: pointer; text-decoration: none; }
+#side { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.brand { font-weight: 700; color: var(--head); padding: 14px 16px 10px; }
+#flist { flex: 1; overflow-y: auto; }
+.feed { display: flex; gap: 8px; align-items: center; padding: 7px 16px; color: var(--text); font-size: 14px; cursor: pointer; }
+.feed:hover { background: var(--btn-hover); }
+.feed.sel { background: var(--line); color: var(--head); }
+.feed .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feed .ct { font-size: 12px; color: var(--muted); }
+.feed.err .ct { color: var(--bad); }
+.sidefoot { display: flex; gap: 14px; padding: 12px 16px; border-top: 1px solid var(--line); font-size: 13px; }
+
+#col { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+#colbar { display: flex; gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; }
+#coltitle { flex: 1; font-weight: 600; color: var(--head); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#refresh { font-size: 16px; }
+.tog { color: var(--muted); white-space: nowrap; }
+#status { font-size: 12px; padding: 0 14px; }
+#status:not(:empty) { padding: 6px 14px; border-bottom: 1px solid var(--line2); }
+#ilist { flex: 1; overflow-y: auto; }
+.it { display: flex; gap: 10px; padding: 10px 14px 10px 8px; border-bottom: 1px solid var(--line2); cursor: pointer; }
+.it:hover { background: var(--btn-hover); }
+.it.sel { background: var(--line); }
+.it .dot { flex: none; width: 14px; display: flex; justify-content: center; padding-top: 6px; }
+.it .dot i { width: 7px; height: 7px; border-radius: 50%; background: var(--link); }
+.it.read .dot i { background: transparent; border: 1px solid var(--line); }
+.it .bd { flex: 1; min-width: 0; }
+.it .ti { color: var(--head); font-weight: 600; font-size: 14px; line-height: 1.35; }
+.it.read .ti { font-weight: 400; color: var(--text2); }
+.it .mt { font-size: 12px; color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.it .sn { font-size: 12.5px; color: var(--muted); margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.it img { flex: none; width: 64px; height: 48px; object-fit: cover; border-radius: 3px; background: var(--figbg); }
+.it .ld { font-size: 11px; color: var(--ok); }
+
+#pane { position: relative; min-width: 0; min-height: 0; }
+#empty { padding: 60px 40px; }
+.keys b { display: inline-block; min-width: 18px; text-align: center; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; color: var(--text); }
+.slot { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.slot[hidden] { display: none; }
+.slot iframe { flex: 1; width: 100%; border: 0; background: var(--bg); }
+.slot iframe.behind { position: absolute; inset: 0; visibility: hidden; }
+.preview { flex: 1; overflow-y: auto; padding: 22px 32px 80px; }
+.preview .inner { max-width: 900px; margin: 0 auto; }
+.preview .desc img { max-width: 100%; height: auto; background: var(--figbg); }
+.preview .desc { color: var(--text2); }
+.loadbar { display: flex; gap: 10px; align-items: center; font-size: 13px; padding: 8px 32px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--muted); }
+.loadbar.bad { color: var(--bad); }
+.loadbar .spin { width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--link); border-radius: 50%; animation: prspin .8s linear infinite; }
+.loadbar.bad .spin { display: none; }
+@keyframes prspin { to { transform: rotate(360deg); } }
+
+#feedDlg { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; width: min(720px, 90vw); }
+#feedDlg h3 { margin: 0 0 4px; color: var(--head); }
+#feedDlg textarea { width: 100%; font: 12px/1.5 ui-monospace, monospace; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 8px; }
+.dlgbtns { text-align: right; margin-top: 10px; }
+.dlgbtns button { background: var(--btn); color: var(--text); border: 1px solid var(--btn-line); border-radius: 4px; padding: 5px 14px; cursor: pointer; }
+

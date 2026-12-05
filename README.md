@@ -28,6 +28,18 @@ Click **Settings** in the reader (or right-click the toolbar button → Options)
 
 On PubMed, PMC, Europe PMC, ResearchGate, Semantic Scholar and similar sites, clicking the button always goes to the publisher's page first, because the figures, videos and supplements live there.
 
+## Paper feeds
+
+An Inoreader-style column view of your journal feeds: feeds on the left, articles in the middle, the reader on the right.
+Open it by right-clicking the toolbar icon → **Open paper feeds**, from the **Feeds** link in the reader, or from Settings.
+The first time, paste your feed addresses (one per line); they stay in your browser only.
+
+- Clicking an article shows the feed's abstract and figures at once. Meanwhile a minimized window opens the publisher's page, reads it, and closes it again; the full reader (videos, supplements) then replaces the preview.
+- The next two articles in the list are read ahead, so they open instantly ("ready" in the list).
+- Only the last 3 articles you opened stay loaded. Older ones are unloaded, so their videos stop using memory.
+- Read/unread marks are kept in the extension (not synced with Inoreader). **Edit feeds** changes the feed list.
+- Keys: **j / k** next / previous, **m** read / unread, **o** publisher's page in a new tab, **r** refresh.
+
 ## Publishers it has been written against
 
 | Publisher | Notes |

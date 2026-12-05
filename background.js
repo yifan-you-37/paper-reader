@@ -212,3 +212,78 @@ chrome.tabs.onRemoved.addListener(async tabId => {
   const drop = Object.keys(all).filter(k => k === 'helper:' + tabId || k === 'pending:' + tabId || k.startsWith('shown:' + tabId + ':'));
   if (drop.length) S.remove(drop);
 });
+
+// ---------- Feeds page: read articles in a hidden loader window ----------
+// The feeds page asks for an article (and prefetches the next ones). Each is opened in a tab of one
+// minimized window, read with extract.js like a normal article, and the tab is closed again.
+const loader = { win: null, winP: null, queue: [], running: new Map(), idle: null };
+const LOADER_MAX = 2;            // pages loading at once
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (!msg) return;
+  if (msg.type === 'feed-load') feedLoad(msg.url, msg.key, msg.front);
+  if (msg.type === 'feed-embeds' && sender.tab) allowEmbeds(sender.tab.id, msg.url);
+});
+function feedLoad(url, key, front) {
+  if (loader.running.has(key)) return;
+  const i = loader.queue.findIndex(q => q.key === key);
+  const job = i >= 0 ? loader.queue.splice(i, 1)[0] : { url, key };
+  if (front) loader.queue.unshift(job); else loader.queue.push(job);
+  pumpLoader();
+}
+function loaderWindow() {
+  if (!loader.winP) loader.winP = (async () => {
+    if (loader.win != null && await chrome.windows.get(loader.win).catch(() => null)) return loader.win;
+    // a blank first tab keeps the window alive between articles
+    const w = await chrome.windows.create({ url: 'about:blank', state: 'minimized', focused: false });
+    return (loader.win = w.id);
+  })().finally(() => { loader.winP = null; });
+  return loader.winP;
+}
+async function loaderTab(url) {
+  try { return (await chrome.tabs.create({ windowId: await loaderWindow(), url, active: false })).id; }
+  catch (e) { loader.win = null; return (await chrome.tabs.create({ windowId: await loaderWindow(), url, active: false })).id; }
+}
+function pumpLoader() {
+  clearTimeout(loader.idle);
+  while (loader.running.size < LOADER_MAX && loader.queue.length) {
+    const job = loader.queue.shift();
+    loader.running.set(job.key, job);
+    runFeedJob(job).finally(() => { loader.running.delete(job.key); pumpLoader(); });
+  }
+  if (!loader.running.size && !loader.queue.length && loader.win != null)
+    loader.idle = setTimeout(() => { if (loader.win != null) chrome.windows.remove(loader.win).catch(() => { }); loader.win = null; }, 60000);
+}
+async function runFeedJob({ url, key }) {
+  const base = (await S.get(key))[key] || {};
+  const put = v => S.set({ [key]: Object.assign({}, base, { error: null }, v) });
+  let tabId = null;
+  try {
+    await put({ pending: true, step: 'page' });
+    tabId = await loaderTab(url);
+    await S.set({ ['helper:' + tabId]: 1 });                 // auto-open leaves it alone
+    for (let i = 0; i < 160; i++) {                          // doi.org redirects, then bot checks: wait for the real page
+      const t = await chrome.tabs.get(tabId);
+      if (t.status === 'complete' && /^https?:/.test(t.url || '') && !/\/\/(dx\.)?doi\.org\//.test(t.url) && !/just a moment|attention required|checking your browser/i.test(t.title || '')) break;
+      await sleep(250);
+    }
+    let data = await extractFrom(tabId, step => put({ pending: true, step }));
+    if (!data.figures.length && !data.videos.length && !(data.docs || []).length) {   // figures may load late
+      await sleep(4000);
+      try { const again = await extractFrom(tabId); if (again && again.figures.length >= data.figures.length) data = again; } catch (e) { }
+    }
+    data.tabId = null;
+    await S.set({ [key]: data });
+  } catch (e) {
+    await put({ pending: false, error: e.message || String(e) });
+  } finally {
+    if (tabId) chrome.tabs.remove(tabId).catch(() => { });
+  }
+}
+
+// Right-click the toolbar icon → "Open paper feeds"
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.create({ id: 'feeds', title: 'Open paper feeds', contexts: ['action'] }, () => void chrome.runtime.lastError);
+});
+chrome.contextMenus.onClicked.addListener(info => {
+  if (info.menuItemId === 'feeds') chrome.tabs.create({ url: chrome.runtime.getURL('feeds.html') });
+});
