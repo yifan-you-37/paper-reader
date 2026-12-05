@@ -131,7 +131,7 @@
 
   // ---------- read / star / archive ----------
   const isRead = id => !!readIds[id];
-  const copyOf = it => ({ id: it.id, feed: it.feed, title: it.title, link: it.link, html: it.html, date: it.date, authors: it.authors, thumb: it.thumb, pub: it.pub, zotero: it.zotero, venue: it.venue, published: it.published });
+  const copyOf = it => ({ id: it.id, feed: it.feed, title: it.title, link: it.link, html: it.html, date: it.date, authors: it.authors, thumb: it.thumb, pub: it.pub, zotero: it.zotero, venue: it.venue, venueShort: it.venueShort, published: it.published });
   let saveT = null;
   function save() {
     clearTimeout(saveT);
@@ -278,7 +278,7 @@
       ? new Date(t).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : day(t);
   }
   function cardMeta(it) {
-    const where = it.venue || shortName(it.feed);
+    const where = FeedLib.shortJournal(it.venue, it.venueShort) || shortName(it.feed);
     if (it.zotero) return [where, published(it.published), it.date ? 'added ' + day(it.date) : ''].filter(Boolean).join(' · ');
     return [where, it.date ? day(it.date) : ''].filter(Boolean).join(' · ');
   }
@@ -330,22 +330,25 @@
   // Your own PDF from Zotero's file storage, when there is one and WebDAV is set up
   const hasPdf = it => !!(it && it.zotero && it.zotero.att && cfg.webdav && cfg.webdav.user);
   const pdfFirst = it => hasPdf(it) && !/\/\/(dx\.)?doi\.org\//.test(it.pub || '');    // no DOI: no publisher page to read
+  const notArticle = v => !v || !v.title;               // the linked page isn't a paper (the toolbar button would be grey)
   async function showPdf(slot, why) {
     if (slot.pdf) return;
     slot.pdf = true;
     if (slot.frame) { slot.frame.src = 'about:blank'; slot.frame.remove(); slot.frame = null; }
     if (slot.pv) { slot.pv.remove(); slot.pv = null; }
     if (slot.bar) slot.bar.remove();
-    const bar = $('div', 'loadbar'); bar.append($('span', 'spin'), $('span', 'msg', (why ? why + ' ' : '') + 'Opening your PDF…'));
+    const bar = $('div', 'loadbar'); bar.append($('span', 'spin'), $('span', 'msg', (why ? why + ' ' : '') + 'Opening your saved copy…'));
     slot.el.append(bar); slot.bar = bar;
     try {
       const f = await FeedLib.storedFile(slot.item.zotero.att, cfg.webdav);
-      slot.pdfUrl = URL.createObjectURL(f.blob);
-      const fr = $('iframe'); fr.src = slot.pdfUrl; fr.title = f.name;
+      slot.pdfUrls = f.urls.slice();
+      const src = f.url || URL.createObjectURL(f.blob); if (!f.url) slot.pdfUrls.push(src);
+      const fr = $('iframe'); fr.src = src; fr.title = f.name;
+      if (f.kind === 'html') { fr.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox'); fr.className = 'snapshot'; }
       bar.remove(); slot.bar = null; slot.el.append(fr); slot.frame = fr;
     } catch (e) {
       bar.className = 'loadbar bad';
-      bar.querySelector('.msg').textContent = 'Could not open your PDF (' + e.message + '). ';
+      bar.querySelector('.msg').textContent = 'Could not open your saved copy (' + e.message + '). ';
       if (slot.item.pub) { const a = $('a', '', 'Publisher\'s page ↗'); a.href = slot.item.pub; a.target = '_blank'; bar.querySelector('.msg').append(a); }
     }
   }
@@ -485,7 +488,7 @@
       if (s.pdf) continue;
       if (v.error) slotFail(s, it, v.error);
       else if (v.pending) { if (s.bar) s.bar.querySelector('.msg').textContent = STEP[v.step] || STEP.page; }
-      else if (hasPdf(it) && thin(v)) showPdf(s, 'No figures on the linked page.');
+      else if (hasPdf(it) && notArticle(v)) showPdf(s, 'The linked page isn\'t an article.');
       else showFull(s, v);
     }
     for (const k in ch) {                                    // mark articles that are ready to open instantly
@@ -522,12 +525,12 @@
       byId('slots').append(slot.el); slots.push(slot);
       if (pdfFirst(it)) { showPdf(slot); trimSlots(); return; }
       const ready = await load(it, true);
-      if (ready && hasPdf(it) && thin(ready)) showPdf(slot, 'No figures on the linked page.');
+      if (ready && hasPdf(it) && notArticle(ready)) showPdf(slot, 'The linked page isn\'t an article.');
       else if (ready) showFull(slot, ready);
       else {
         makePreview(it, slot);
         const v = (await S.get(slot.key))[slot.key];             // it may have finished meanwhile
-        if (v && !v.pending && !v.error && !slot.pdf) { if (hasPdf(it) && thin(v)) showPdf(slot, 'No figures on the linked page.'); else showFull(slot, v); }
+        if (v && !v.pending && !v.error && !slot.pdf) { if (hasPdf(it) && notArticle(v)) showPdf(slot, 'The linked page isn\'t an article.'); else showFull(slot, v); }
       }
       trimSlots();
     }
@@ -545,7 +548,7 @@
     while (slots.length > O.keepLoaded) {                         // unload the oldest: its videos stop and memory is freed
       const old = slots.shift();
       if (old.frame) old.frame.src = 'about:blank';
-      if (old.pdfUrl) URL.revokeObjectURL(old.pdfUrl);
+      for (const u of old.pdfUrls || []) URL.revokeObjectURL(u);
       old.el.remove();
     }
   }
@@ -560,6 +563,7 @@
     byId('aStar').classList.toggle('on', !!starred[it.id]);
     byId('aArch').textContent = archived[it.id] ? '↩ Unarchive' : '⤓ Archive';
     byId('aPdf').hidden = !(it.zotero && it.zotero.att);
+    if (it.zotero && it.zotero.att) byId('aPdf').textContent = /pdf/i.test(it.zotero.att.type || 'pdf') ? 'My PDF' : 'Saved page';
   }
   byId('aRead').onclick = () => { const it = selItem(); if (it) setRead(it.id, !isRead(it.id)); };
   byId('aStar').onclick = () => { const it = selItem(); if (it) setStar(it, !starred[it.id]); };
@@ -574,10 +578,10 @@
     const b = byId('aPdf'), was = b.textContent; b.textContent = 'Opening…'; b.disabled = true;
     try {
       const f = await FeedLib.storedFile(it.zotero.att, c);
-      const url = URL.createObjectURL(f.blob);
+      const url = f.url || URL.createObjectURL(f.blob);
       chrome.tabs.create({ url });
-      setTimeout(() => URL.revokeObjectURL(url), 10 * 60000);
-    } catch (e) { flash('Could not open your PDF: ' + e.message); }
+      setTimeout(() => { URL.revokeObjectURL(url); for (const u of f.urls) URL.revokeObjectURL(u); }, 30 * 60000);
+    } catch (e) { flash('Could not open your saved copy: ' + e.message); }
     finally { b.textContent = was; b.disabled = false; }
   }
   byId('aCopy').onclick = () => {

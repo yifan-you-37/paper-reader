@@ -39,6 +39,60 @@ const FeedLib = (() => {
   const visibleFeeds = st => allFeeds(st).filter(u => !(st.hiddenFeeds || {})[u]);
   const isZotero = id => /^zotero:/.test(id);
 
+  // ---------- short journal names for article cards ----------
+  const SHORT = {
+    'science robotics': 'Sci Rob', 'science': 'Science', 'nature': 'Nature', 'science advances': 'Sci Adv',
+    'nature communications': 'Nat Commun', 'proceedings of the national academy of sciences': 'PNAS',
+    'proceedings of the national academy of sciences of the united states of america': 'PNAS', 'pnas': 'PNAS',
+    'nature machine intelligence': 'Nat Mach Intell', 'nature biomedical engineering': 'Nat Biomed Eng',
+    'science translational medicine': 'Sci Transl Med', 'nature materials': 'Nat Mater', 'nature electronics': 'Nat Electron',
+    'nature nanotechnology': 'Nat Nanotech', 'nature reviews materials': 'Nat Rev Mater', 'nature reviews bioengineering': 'Nat Rev Bioeng',
+    'advanced materials': 'Adv Mater', 'advanced science': 'Adv Sci', 'advanced functional materials': 'Adv Funct Mater',
+    'advanced intelligent systems': 'Adv Intell Syst', 'advanced materials technologies': 'Adv Mater Technol',
+    'small': 'Small', 'acs nano': 'ACS Nano', 'device': 'Device', 'matter': 'Matter', 'cell': 'Cell',
+    'ieee robotics and automation letters': 'RA-L', 'ieee transactions on robotics': 'T-RO',
+    'international journal of robotics research': 'IJRR', 'soft robotics': 'SoRo', 'npj robotics': 'npj Robot',
+    'ieee transactions on medical robotics and bionics': 'T-MRB', 'ieee/asme transactions on mechatronics': 'T-Mech',
+    'ieee asme transactions on mechatronics': 'T-Mech', 'ieee transactions on mechatronics': 'T-Mech',
+    'ieee transactions on automation science and engineering': 'T-ASE', 'ieee robotics and automation magazine': 'RAM',
+    'cyborg and bionic systems': 'Cyborg Bionic Syst', 'bioinspiration and biomimetics': 'Bioinspir Biomim',
+    'journal of field robotics': 'JFR', 'autonomous robots': 'Auton Robots', 'robotics and autonomous systems': 'RAS',
+    'ieee transactions on biomedical engineering': 'TBME', 'annual review of control robotics and autonomous systems': 'Annu Rev Control Robot',
+    // ASME
+    'journal of mechanisms and robotics': 'JMR', 'asme journal of mechanisms and robotics': 'JMR',
+    'journal of mechanical design': 'JMD', 'journal of medical devices': 'J Med Devices',
+    'journal of dynamic systems measurement and control': 'JDSMC', 'journal of biomechanical engineering': 'J Biomech Eng',
+    'asme letters in dynamic systems and control': 'ASME LDSC', 'journal of applied mechanics': 'J Appl Mech',
+    'arxiv': 'arXiv', 'biorxiv': 'bioRxiv',
+  };
+  const CONFERENCES = [   // matched anywhere in a proceedings / conference title
+    [/international conference on robotics and automation|\bicra\b/i, 'ICRA'],
+    [/intelligent robots and systems|\biros\b/i, 'IROS'], [/robotics:? science and systems/i, 'RSS'],
+    [/conference on robot learning|\bcorl\b/i, 'CoRL'], [/soft robotics \(robosoft\)|robosoft/i, 'RoboSoft'],
+    [/biomedical robotics and biomechatronics|\bbiorob\b/i, 'BioRob'], [/humanoid robots|humanoids/i, 'Humanoids'],
+    [/international symposium on medical robotics|\bismr\b/i, 'ISMR'], [/neural information processing|neurips/i, 'NeurIPS'],
+  ];
+  const ABBR = { journal: 'J', international: 'Int', transactions: 'Trans', robotics: 'Robot', automation: 'Autom',
+    advanced: 'Adv', materials: 'Mater', science: 'Sci', sciences: 'Sci', engineering: 'Eng', biomedical: 'Biomed',
+    systems: 'Syst', intelligent: 'Intell', letters: 'Lett', communications: 'Commun', proceedings: 'Proc',
+    mechanical: 'Mech', mechanics: 'Mech', mechatronics: 'Mechatron', applied: 'Appl', physics: 'Phys', chemistry: 'Chem',
+    research: 'Res', review: 'Rev', reviews: 'Rev', technology: 'Technol', medicine: 'Med', medical: 'Med',
+    biology: 'Biol', electronics: 'Electron', control: 'Control', dynamics: 'Dyn', design: 'Des', society: 'Soc',
+    american: 'Am', national: 'Natl', academy: 'Acad', nature: 'Nat', computer: 'Comput', vision: 'Vis', learning: 'Learn' };
+  const normJ = t => String(t || '').toLowerCase().replace(/&/g, 'and').replace(/\([^)]*\)/g, ' ').replace(/^the\s+/, '')
+    .replace(/[^a-z0-9/ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  // venue: full name; given: the source's own abbreviation (Zotero's "Journal Abbr"), if any
+  function shortJournal(venue, given) {
+    if (!venue) return given || '';
+    const n = normJ(venue);
+    if (SHORT[n]) return SHORT[n];
+    for (const [re, short] of CONFERENCES) if (re.test(venue)) return short;
+    if (given) return given;
+    if (n.split(' ').length <= 2) return venue;                       // already short
+    return n.split(' ').filter(w => !/^(of|the|and|on|in|for|a|an|to)$/.test(w))
+      .map(w => ABBR[w] || (w.length > 3 ? w[0].toUpperCase() + w.slice(1) : w.toUpperCase())).join(' ');
+  }
+
   // ---------- Zotero web API ----------
   const ZAPI = 'https://api.zotero.org';
   async function zget(path, key, extra = {}) {
@@ -99,7 +153,7 @@ const FeedLib = (() => {
     const doi = (d.DOI || (/\bDOI:\s*(10\.\S+)/i.exec(d.extra || '') || [])[1] || '').trim();
     const authors = (d.creators || []).filter(c => c.creatorType === 'author' || !c.creatorType)
       .map(c => c.name || [c.firstName, c.lastName].filter(Boolean).join(' ')).filter(Boolean);
-    const venue = d.publicationTitle || d.proceedingsTitle || d.bookTitle || d.repository || d.university || '';
+    const venue = d.publicationTitle || d.proceedingsTitle || d.conferenceName || d.bookTitle || d.repository || d.university || '';
     const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const html = (venue ? '<p><small><i>' + esc(venue) + '</i></small></p>' : '') + (d.abstractNote ? '<p>' + esc(d.abstractNote) + '</p>' : '');
     const pub = doi ? 'https://doi.org/' + doi : (d.url || '');
@@ -107,7 +161,7 @@ const FeedLib = (() => {
       id: 'zotero:' + lib + '/' + x.key, feed: feedId, title: (d.title || '(untitled)').replace(/\s+/g, ' '),
       link: d.url || pub, html, date: Date.parse(d.dateAdded) || 0,
       authors: authors.slice(0, 8).join(', ') + (authors.length > 8 ? ' et al.' : ''), thumb: '', pub: pub || d.url || '',
-      venue, published: d.date || '',
+      venue: venue || d.conferenceName || '', venueShort: d.journalAbbreviation || '', published: d.date || '',
       zotero: { lib, key: x.key, att: att || null },
     };
   }
@@ -142,17 +196,73 @@ const FeedLib = (() => {
     if (!(r.status === 207 || r.ok)) throw new Error('WebDAV ' + r.status);
     return true;
   }
-  // The stored file of an attachment, as a Blob (PDFs come out of Zotero's zip)
+  // The stored file of an attachment: { blob, name, kind: 'pdf' | 'html' | 'other', urls: [blob URLs to free later] }.
+  // A saved web page comes with its images and styles (from the same zip), so it shows as it was saved.
   async function storedFile(att, c) {
     const r = await fetch(davBase(c) + '/zotero/' + att.key + '.zip', { headers: { Authorization: davAuth(c) } });
     if (r.status === 401) throw new Error('your WebDAV login was refused');
     if (r.status === 404) throw new Error('the file isn\'t in your WebDAV storage yet (has Zotero synced it?)');
     if (!r.ok) throw new Error('WebDAV ' + r.status);
-    const buf = await r.arrayBuffer(), list = zipList(buf);
-    const en = list.find(z => /\.pdf$/i.test(z.name)) || list.find(z => !/\/$/.test(z.name));
-    if (!en) throw new Error('the stored zip is empty');
-    const blob = await zipExtract(buf, en);
-    return { blob: /\.pdf$/i.test(en.name) ? new Blob([blob], { type: 'application/pdf' }) : blob, name: en.name };
+    const buf = await r.arrayBuffer(), list = zipList(buf).filter(z => !/\/$/.test(z.name));
+    if (!list.length) throw new Error('the stored zip is empty');
+    const pdf = list.find(z => /\.pdf$/i.test(z.name));
+    if (pdf) return { blob: new Blob([await zipExtract(buf, pdf)], { type: 'application/pdf' }), name: pdf.name, kind: 'pdf', urls: [] };
+    const isHtml = z => /\.(x?html?|xht)$/i.test(z.name);
+    const main = list.find(z => att.name && z.name === att.name && isHtml(z)) || list.find(z => isHtml(z) && !z.name.includes('/')) || list.find(isHtml);
+    if (!main) { const z = list[0]; return { blob: await zipExtract(buf, z), name: z.name, kind: 'other', urls: [] }; }
+    return Object.assign(await snapshot(buf, list, main), { name: main.name, kind: 'html' });
+  }
+  const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
+    css: 'text/css', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', js: 'text/javascript' };
+  async function snapshot(buf, list, main) {
+    const urls = [], byName = {};
+    const dirOf = n => n.includes('/') ? n.slice(0, n.lastIndexOf('/') + 1) : '';
+    const resolve = (from, ref) => {                       // a relative path inside the zip → entry name
+      if (!ref || /^(data|blob|https?|mailto|javascript|#)/i.test(ref)) return null;
+      try { return decodeURIComponent(new URL(ref.split(/[?#]/)[0], 'z://x/' + dirOf(from)).pathname.slice(1)); } catch (e) { return null; }
+    };
+    const blobOf = async (name, seen = new Set()) => {
+      if (byName[name]) return byName[name];
+      const z = list.find(x => x.name === name); if (!z || seen.has(name)) return null;
+      seen.add(name);
+      const ext = (name.split('.').pop() || '').toLowerCase();
+      let b = await zipExtract(buf, z);
+      if (ext === 'css') b = new Blob([await cssUrls(await b.text(), name, seen)], { type: 'text/css' });
+      else b = new Blob([b], { type: MIME[ext] || 'application/octet-stream' });
+      // data: URLs, since the page shows in a sandboxed frame that can't read this page's blob: URLs
+      const u = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = no; fr.readAsDataURL(b); });
+      byName[name] = u;
+      return u;
+    };
+    const cssUrls = async (css, from, seen) => {
+      const out = []; let last = 0;
+      for (const m of css.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g)) {
+        const n = resolve(from, m[2]), u = n && await blobOf(n, seen);
+        out.push(css.slice(last, m.index), u ? 'url("' + u + '")' : m[0]); last = m.index + m[0].length;
+      }
+      return out.join('') + css.slice(last);
+    };
+    const html = await (await zipExtract(buf, main)).text();
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    doc.querySelectorAll('script, noscript, base, meta[http-equiv]').forEach(e => e.remove());
+    for (const el of doc.querySelectorAll('[src], link[href], [srcset], [poster], image, use')) {
+      for (const attr of ['src', 'href', 'poster', 'xlink:href']) {
+        if (attr === 'href' && el.tagName !== 'LINK' && el.tagName.toLowerCase() !== 'image' && el.tagName.toLowerCase() !== 'use') continue;
+        const v = el.getAttribute(attr), n = resolve(main.name, v), u = n && await blobOf(n);
+        if (u) el.setAttribute(attr, u);
+      }
+      const ss = el.getAttribute('srcset');
+      if (ss) {
+        const parts = [];
+        for (const p of ss.split(',')) { const [ref, ...rest] = p.trim().split(/\s+/); const n = resolve(main.name, ref), u = n && await blobOf(n); parts.push([u || ref, ...rest].join(' ')); }
+        el.setAttribute('srcset', parts.join(', '));
+      }
+    }
+    for (const st of doc.querySelectorAll('style')) st.textContent = await cssUrls(st.textContent, main.name, new Set());
+    for (const el of doc.querySelectorAll('[style]')) el.setAttribute('style', await cssUrls(el.getAttribute('style'), main.name, new Set()));
+    const out = '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
+    const page = URL.createObjectURL(new Blob([out], { type: 'text/html' })); urls.push(page);
+    return { blob: new Blob([out], { type: 'text/html' }), url: page, urls };
   }
 
   // Everything both pages need from storage, in one read
@@ -165,6 +275,6 @@ const FeedLib = (() => {
   }
   const CONFIG_KEYS = ['feedUrls', 'feedOrder', 'hiddenFeeds', 'feedNames', 'zotero', 'webdav'];
 
-  return { looksDir, parseDir, fetchDir, allFeeds, visibleFeeds, isZotero, checkKey, collections, descendants,
+  return { looksDir, parseDir, fetchDir, allFeeds, visibleFeeds, isZotero, checkKey, collections, descendants, shortJournal,
     zoteroFeed, WEBDAV, testWebDav, storedFile, loadState, CONFIG_KEYS };
 })();
