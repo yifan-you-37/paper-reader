@@ -9,7 +9,7 @@
     || /^https:\/\/ieeexplore\.ieee\.org\/document\/\d+/.test(location.href));
 
   const FIG = 'figure img, div.figure img, div.figureView img, div.html-fig-wrap img';
-  const MEDIA = /\.(mp4|m4v|mov|webm|avi|zip)(\?|#|$)|downloadSupplement|\/suppl_file\/|\/suppl\/|MediaObjects\/.*_ESM|\/article\/10\.\d+\/[^/]+\/s\d+$|\.MM\./i;
+  const MEDIA = /\.(mp4|m4v|mov|webm|avi|zip)(\?|#|$)|downloadSupplement|\/suppl_file\/|\/suppl\/|MediaObjects\/.*_ESM|\/article\/10\.\d+\/[^/]+\/s\d+$|doi\.org\/10\.\d+\/.+\/data\d+$|\.MM\./i;
   const count = () => ({
     article: isArticle(),
     figures: new Set([...document.querySelectorAll(FIG)].map(i => i.getAttribute('src') || i.getAttribute('data-src') || Math.random())).size,

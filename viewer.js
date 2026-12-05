@@ -523,12 +523,21 @@
 
 
   // What is a supplementary file with no extension? Read its first bytes (and the server's content type).
-  async function probeFile(url) {
+  async function probeFile(url, depth) {
     try {
       const r = await fetch(url, { credentials: 'include' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const type = r.headers.get('content-type') || '';
-      if (/text\/html/i.test(type)) throw new Error('web page');
+      if (/text\/html/i.test(type)) {
+        // a landing page (e.g. a supplementary-data DOI): follow its link to the actual file
+        if (depth) throw new Error('web page');
+        const html = await r.text(), base = r.url || url;
+        const links = [...html.matchAll(/href=["']([^"']+\.(mp4|m4v|mov|webm|avi|zip|pdf|docx?)(\?[^"']*)?)["']/gi)].map(x => x[1].replace(/&amp;/g, '&'));
+        const pick = links.find(l => /\.(mp4|m4v|mov|webm|avi)/i.test(l)) || links.find(l => /\.zip/i.test(l)) || links[0];
+        if (!pick) throw new Error('web page');
+        const next = new URL(pick, base).href;
+        return Object.assign(await probeFile(next, 1), { url: next });
+      }
       const rd = r.body.getReader(), first = (await rd.read()).value || new Uint8Array();
       rd.cancel().catch(() => { });
       return { type, size: +r.headers.get('content-length') || 0, head: Array.from(first.subarray(0, 64)) };
@@ -746,12 +755,13 @@
     const row = $('div', 'row'); row.append($('span', 'kind', '…'), $('div', 'name', d.label + ' — checking file type…'));
     ph.append(row); main.append(ph);
     probeFile(d.url).then(p => {
+      if (p.url) d.url = p.url;                     // landing page resolved to the real file
       const c = classify(p);
       if (!d.size && p.size) d.size = MB(p.size);
       if (c.kind === 'video') {
         ph.remove(); docCount--; countDocs();
         if (!docCount && !main.contains(noDocs)) suppH.after(noDocs);
-        const card = videoCard(d.url, d.label !== d.name ? d.label : '', d.name + '.' + c.ext, d.url);
+        const card = videoCard(d.url, d.label !== d.name ? d.label : '', /\.[a-z0-9]{2,4}$/i.test(d.name) ? d.name : d.name + '.' + c.ext, d.url);
         const empty = document.querySelector('#videos + p.empty');
         if (empty) { empty.remove(); }
         if (!document.querySelector('.bar') ) grid.before(bar);

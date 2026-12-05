@@ -130,6 +130,24 @@
       people.push(person(name, { marks: marks.filter(m => !/^\d+$/.test(m)), aff: marks.filter(m => /^\d+$/.test(m) && labelled[m] >= 0).map(m => labelled[m]), orcid: o ? o.href : '', email: em ? em.getAttribute('href').slice(7) : '' }));
     });
   }
+  if (!people.length && document.querySelector('dt.author-list__name')) {             // IOPscience
+    const seen = new Set();
+    document.querySelectorAll('dt.author-list__name').forEach(dt => {
+      const name = clean(dt.textContent);
+      const dd = dt.nextElementSibling;
+      if (!name || seen.has(name) || !dd) return;
+      seen.add(name);
+      const aff = [];
+      let inAff = false;
+      [...dd.children].forEach(ch => {
+        if (ch.classList.contains('author-list__heading')) { inAff = /affiliation/i.test(ch.textContent); return; }
+        if (inAff) ch.querySelectorAll('p').forEach(p => { const i = affIdx(textOf(p)); if (i >= 0) aff.push(i); });
+      });
+      const em = dd.querySelector('a[href^="mailto:"]'), o = dd.querySelector('a[href*="orcid.org"]');
+      const t = clean(dd.textContent);
+      people.push(person(name, { aff, email: em ? em.getAttribute('href').slice(7) : '', corr: /correspondence/i.test(t), equal: /contributed equally|equal contribution/i.test(t), orcid: o ? o.href : '' }));
+    });
+  }
   if (!people.length) {                                                               // Taylor & Francis
     const seen = new Set();
     document.querySelectorAll('.entryAuthor').forEach(b => {
@@ -201,7 +219,7 @@
     const el = [...document.querySelectorAll(sel)].find(x => { const n = clean(x.textContent).length; return n > 150 && n < 8000; });
     if (!el) continue;
     const paras = [...el.querySelectorAll('p,[role=paragraph]')].filter(p => !p.parentElement.closest('p,[role=paragraph]') || p.parentElement === el).map(textOf).filter(t => t.length > 20);
-    abstract = paras.length ? [...new Set(paras)] : [textOf(el).replace(/^abstract\s*/i, '')];
+    abstract = paras.length ? [...new Set(paras)].filter(t => !/^export citation|^bibtex|^download (pdf|citation)/i.test(t)) : [textOf(el).replace(/^abstract\s*/i, '')];
     break;
   }
   if (!abstract.length) { const m = meta('citation_abstract', 'dc.description', 'description', 'og:description'); if (m) abstract = [m]; }
@@ -224,6 +242,7 @@
     if (!img) return;
     const a = img.closest('a');
     let src = img.getAttribute('data-lg-src') || img.getAttribute('data-large-src') || img.getAttribute('data-large') || img.getAttribute('data-hi-res-src') ||
+      ((f.querySelector('a.fig-dwnld-hi-img[href], a[href*="_hr."]') || {}).href || '') ||
       (a && IMGX.test(a.href) ? a.href : '') ||
       bestSrcset(f.querySelector('source[srcset],source[data-srcset]')) || bestSrcset(img) ||
       img.getAttribute('data-src') || img.getAttribute('src') || '';
@@ -276,6 +295,13 @@
     if (VIDX.test(e)) {
       seenUrl.add(key);
       videos.push({ url: u, name: fileName(u), label: labelFor(a, ''), size: sizeFor(a) });
+    } else if (/^https?:\/\/(dx\.)?doi\.org\/10\.\d+\/.+\/(data|suppdata|media)\d+$/i.test(u.split('#')[0])) {
+      seenUrl.add(key);
+      const par = textOf(a.parentElement || a), lt = clean(a.textContent);
+      const before = lt && par.includes(lt) ? par.slice(0, par.indexOf(lt)) : par;
+      const m = before.match(/([^.]*?(?:\.[a-z0-9]{2,4})?)\s*(?:is\s+)?available\s+(?:at|from)\s*:?\s*$/i);
+      const label = m ? clean(m[1]).replace(/^[,;:\s]+/, '') : '';
+      docs.push({ url: u, name: label || fileName(u), label: label || 'Supplementary data ' + fileName(u), kind: 'file', size: '' });
     } else if (!e && /\/article\/10\.\d{4,}\/[^/]+\/s\d+$/i.test(new URL(u).pathname)) {
       seenUrl.add(key);
       const around = textOf(a.parentElement || a).replace(u, '').replace(/^.*?(?:downloaded at:?|available at:?)\s*/i, '').replace(/^[\s,:;.]+/, '');

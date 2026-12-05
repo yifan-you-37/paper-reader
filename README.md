@@ -39,6 +39,7 @@ On PubMed, PMC, Europe PMC, ResearchGate, Semantic Scholar and similar sites, cl
 | Sage (IJRR, Soft Robotics) | streaming videos are fetched as MP4 where possible, otherwise Sage's own player is embedded; supplementary files without a file extension are identified (video, PDF, Word, zip) and shown accordingly |
 | Taylor & Francis (Advanced Robotics, …) | authors with affiliations and corresponding email, figures, supplementary video |
 | MDPI (Applied Sciences, …) | authors with numbered affiliations and corresponding/equal-contribution marks, figures, supplementary zip linked as ".../s1" |
+| IOPscience (Bioinspiration & Biomimetics, Smart Materials and Structures, …) | authors with affiliations and corresponding email, high-resolution figures, supplementary movies linked as doi.org/…/data1 (direct file or landing page) |
 | IEEE Xplore | opens the Supplemental Items dropdown by itself and loads the multimedia zip |
 
 Other sites that use standard `citation_*` metadata and `<figure>` markup usually work too.
