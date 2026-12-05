@@ -59,6 +59,7 @@ Open it by right-clicking the toolbar icon → **Open paper feeds**, from the **
 | Science / Science Robotics | supplementary movies, movie zips (one click; they can be 100+ MB), and in-article movies from Science's Cadmore player as direct MP4s |
 | Wiley (Advanced Materials, Advanced Science, …) | videos and Supporting Information .docx |
 | Nature / Nature Communications | supplementary movies, PDFs and source-data zips |
+| ASME Digital Collection (and other Silverchair sites) | full-size figures with their numbers, authors with affiliations and emails |
 | Sage (IJRR, Soft Robotics) | streaming videos are fetched as MP4 where possible, otherwise Sage's own player is embedded; supplementary files without a file extension are identified (video, PDF, Word, zip) and shown accordingly |
 | Taylor & Francis (Advanced Robotics, …) | authors with affiliations and corresponding email, figures, supplementary video |
 | MDPI (Applied Sciences, …) | authors with numbered affiliations and corresponding/equal-contribution marks, figures, supplementary zip linked as ".../s1" |

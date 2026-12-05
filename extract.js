@@ -54,7 +54,7 @@
 
   const title = clean(ieee && (ieee.formulaStrippedArticleTitle || ieee.title)) || meta('citation_title', 'dc.title', 'og:title') || clean((document.querySelector('h1') || {}).textContent) || document.title;
   let authors = ieee && Array.isArray(ieee.authors) ? ieee.authors.map(a => clean(a.name)).filter(Boolean) : [];
-  if (!authors.length) authors = metas('citation_author', 'dc.creator', 'article:author').filter(a => !/^https?:/.test(a));
+  if (!authors.length) authors = metas('citation_author', 'dc.creator', 'article:author').filter(a => !/^https?:/.test(a)).map(a => a.replace(/^([^,]+),\s*([^,]+)$/, '$2 $1'));
   if (!authors.length) authors = [...new Set([...document.querySelectorAll('[property=author] [property=givenName]')].map(g => clean(g.textContent + ' ' + ((g.parentElement.querySelector('[property=familyName]') || {}).textContent || ''))))];
   const journal = clean(ieee && ieee.displayPublicationTitle) || meta('citation_journal_title', 'citation_conference_title', 'og:site_name');
   const date = clean(ieee && ieee.publicationDate) || meta('citation_publication_date', 'citation_online_date', 'citation_date', 'dc.date', 'article:published_time');
@@ -72,7 +72,7 @@
 
   // ---------- authors in detail: affiliations, corresponding / equal-contribution marks ----------
   const affs = [];
-  const affIdx = a => { a = clean(a).replace(/[.;,]\s*$/, ''); if (!a) return -1; let i = affs.indexOf(a); if (i < 0) { affs.push(a); i = affs.length - 1; } return i; };
+  const affIdx = a => { a = clean(a).replace(/\s+([,;.])/g, '$1').replace(/[.;,]\s*$/, ''); if (!a || !/[a-z]{3}/i.test(a)) return -1; let i = affs.indexOf(a); if (i < 0) { affs.push(a); i = affs.length - 1; } return i; };
   const flipName = n => { const m = n.match(/^([^,]+),\s*(.+)$/); return m ? m[2] + ' ' + m[1] : n; };
   const key = n => n.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
   let people = [], notes = [];
@@ -128,6 +128,19 @@
       const o = el.querySelector('a[href*="orcid.org"]');
       const em = el.querySelector('a[href^="mailto:"]');
       people.push(person(name, { marks: marks.filter(m => !/^\d+$/.test(m)), aff: marks.filter(m => /^\d+$/.test(m) && labelled[m] >= 0).map(m => labelled[m]), orcid: o ? o.href : '', email: em ? em.getAttribute('href').slice(7) : '' }));
+    });
+  }
+  if (!people.length && document.querySelector('.al-author-name .linked-name')) {      // Silverchair (ASME, Oxford Academic)
+    const seen = new Set();
+    document.querySelectorAll('.al-author-name').forEach(el => {
+      const n = el.querySelector('.linked-name'), name = n ? clean(n.textContent) : '';
+      if (!name || seen.has(name)) return;
+      seen.add(name);
+      const card = el.querySelector('.info-card-author, .al-author-info-wrap') || el;
+      const aff = [...card.querySelectorAll('.info-card-affilitation .aff, .info-card-affiliation .aff, .aff')].map(a => affIdx(textOf(a))).filter(i => i >= 0);
+      const em = card.querySelector('a[href^="mailto:"]'), o = card.querySelector('a[href*="orcid.org"]');
+      const corr = !!el.querySelector('[class*=orrespond], [title*=orrespond i], [aria-label*=orrespond i]') || /correspond/i.test(clean((card.querySelector('.info-card-footnote, .info-card-note') || {}).textContent));
+      people.push(person(name, { aff: [...new Set(aff)], corr, email: em ? em.getAttribute('href').slice(7) : '', orcid: o ? o.href : '' }));
     });
   }
   if (!people.length && document.querySelector('dt.author-list__name')) {             // IOPscience
@@ -235,13 +248,23 @@
   };
   const SUPPCTX = '[id*=suppl i],[class*=suppl i],[id*=supporting i],[class*=supporting i]';
   const figures = [], seenImg = new Set();
-  document.querySelectorAll('figure, div.figure, div.figureView, div.html-fig-wrap').forEach(f => {
-    if (f.parentElement && f.parentElement.closest('figure, div.figure, div.figureView, div.html-fig-wrap')) return;
+  // full-size Silverchair image: the signed URL inside its "Download slide"/image link
+  const silverFull = f => {
+    const a = f.querySelector('a[href*="DownloadImage.aspx?image="]');
+    if (!a) return '';
+    const h = a.getAttribute('href'), i = h.indexOf('image=') + 6, j = h.indexOf('&sec=', i);
+    const u = dec(h.slice(i, j > 0 ? j : undefined));
+    return /^https?:\/\//.test(u) ? u : '';
+  };
+  const FIGSEL = 'figure, div.figure, div.figureView, div.html-fig-wrap, div.fig.fig-section';
+  document.querySelectorAll(FIGSEL).forEach(f => {
+    if (f.parentElement && f.parentElement.closest(FIGSEL)) return;
+    if (f.matches('.fig-modal') || f.closest('.fig-modal, .reveal-modal')) return;
     if (f.closest(SUPPCTX) && !f.closest('main section[id^=sec], .article-section__content')) { /* allow inline */ }
     const img = f.querySelector('img');
     if (!img) return;
     const a = img.closest('a');
-    let src = img.getAttribute('data-lg-src') || img.getAttribute('data-large-src') || img.getAttribute('data-large') || img.getAttribute('data-hi-res-src') ||
+    let src = silverFull(f) || img.getAttribute('data-lg-src') || img.getAttribute('data-large-src') || img.getAttribute('data-large') || img.getAttribute('data-hi-res-src') ||
       ((f.querySelector('a.fig-dwnld-hi-img[href], a[href*="_hr."]') || {}).href || '') ||
       (a && IMGX.test(a.href) ? a.href : '') ||
       bestSrcset(f.querySelector('source[srcset],source[data-srcset]')) || bestSrcset(img) ||
@@ -255,6 +278,8 @@
     parts = parts.filter(p => !parts.some(q => q !== p && q.contains(p)));
     if (!parts.length) { const c = f.querySelector('[class*=caption]'); if (c) parts = [c]; }
     let cap = [...new Set(parts.map(textOf).filter(Boolean))].join(' ');
+    const flab = f.matches('.fig-section') && f.querySelector('.fig-label');       // Silverchair keeps "Figure n" apart from the caption
+    if (flab && cap && !/^fig/i.test(cap)) cap = clean(flab.textContent) + '. ' + cap;
     if (!cap) cap = clean(img.getAttribute('alt'));
     if (!cap && f.closest('[class*=bstract], [id*=bstract]')) cap = 'Graphical abstract';
     figures.push({ src, cap });
