@@ -65,6 +65,87 @@
     return clean(c.textContent);
   };
 
+  // ---------- authors in detail: affiliations, corresponding / equal-contribution marks ----------
+  const affs = [];
+  const affIdx = a => { a = clean(a).replace(/[.;,]\s*$/, ''); if (!a) return -1; let i = affs.indexOf(a); if (i < 0) { affs.push(a); i = affs.length - 1; } return i; };
+  const flipName = n => { const m = n.match(/^([^,]+),\s*(.+)$/); return m ? m[2] + ' ' + m[1] : n; };
+  const key = n => n.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+  let people = [], notes = [];
+  const person = (name, extra) => Object.assign({ name: clean(name), aff: [], marks: [], corr: false, equal: false, email: '', orcid: '' }, extra || {});
+
+  if (ieee && Array.isArray(ieee.authors) && ieee.authors.length) {                  // IEEE
+    people = ieee.authors.map(a => person(a.name, { aff: (a.affiliation || []).map(affIdx).filter(i => i >= 0), orcid: a.id && /orcid/.test(a.id) ? a.id : '' }));
+  }
+  if (!people.length) {                                                               // PNAS, Science, Sage (Atypon)
+    const seen = new Set();
+    document.querySelectorAll('.core-authors [property=author]').forEach(el => {
+      const g = el.querySelector('[property=givenName]'), f = el.querySelector('[property=familyName]');
+      const name = clean(((g || {}).textContent || '') + ' ' + ((f || {}).textContent || '')) || clean((el.querySelector('[property=name]') || {}).textContent);
+      if (!name || seen.has(name)) return;
+      seen.add(name);
+      const head = el.querySelector('.heading') || el;
+      const marks = [...head.querySelectorAll('sup')].map(x => clean(x.textContent)).join(',').split(/[,\s]+/).filter(Boolean);
+      const aff = [...el.querySelectorAll('[property=affiliation]')].map(a => affIdx(textOf(a.querySelector('[property=name]') || a))).filter(i => i >= 0);
+      const o = el.querySelector('a[href*="orcid.org"]');
+      people.push(person(name, { marks, aff: [...new Set(aff)], orcid: o ? o.href : '' }));
+    });
+    const nb = document.querySelector('.core-authors-notes');
+    if (nb) {
+      let blocks = [...nb.querySelectorAll('[role=doc-footnote]')];
+      if (!blocks.length) blocks = [...nb.querySelectorAll('[role=paragraph], p')].filter(b => !b.parentElement.closest('[role=paragraph], p'));
+      blocks.forEach(b => {
+        const lab = b.querySelector('.label');
+        let label = lab ? clean(lab.textContent) : '';
+        let text = textOf(b);
+        if (label && text.startsWith(label)) text = text.slice(label.length).trim();
+        if (!label) { const m = text.match(/^([*†‡§¶#]+|\d{1,2}(?=\s))\s*/); if (m) { label = m[1]; text = text.slice(m[0].length); } }
+        if (text && !/^i?ORCID ID/i.test(text)) notes.push({ label, text });
+      });
+    }
+  }
+  if (!people.length) {                                                               // Wiley
+    const boxes = document.querySelectorAll('.desktop-authors .author-info').length ? document.querySelectorAll('.desktop-authors .author-info') : document.querySelectorAll('.author-info');
+    const seen = new Set();
+    boxes.forEach(b => {
+      const n = b.querySelector('.author-name');
+      const name = n ? clean(n.textContent) : '';
+      if (!name || seen.has(name)) return;
+      seen.add(name);
+      const aff = [...b.querySelectorAll('p')].filter(x => !x.matches('.author-name, .author-type') && !/^(Contribution|Search for more|Correspondence|Present address)/i.test(clean(x.textContent))).map(x => affIdx(textOf(x))).filter(i => i >= 0);
+      const o = b.querySelector('a[href*="orcid.org"]');
+      people.push(person(name, { aff, corr: /correspond/i.test(clean((b.querySelector('.author-type') || {}).textContent)), orcid: o ? o.href : '' }));
+    });
+  }
+  if (!people.length) {                                                               // generic citation_* tags (Nature and many others)
+    document.querySelectorAll('meta[name]').forEach(m => {
+      const n = m.getAttribute('name').toLowerCase(), v = clean(m.getAttribute('content'));
+      if (!v) return;
+      if (n === 'citation_author') people.push(person(flipName(v)));
+      else if (!people.length) return;
+      else if (n === 'citation_author_institution' || n === 'citation_author_affiliation') { const i = affIdx(v); if (i >= 0 && !people[people.length - 1].aff.includes(i)) people[people.length - 1].aff.push(i); }
+      else if (n === 'citation_author_email') { people[people.length - 1].email = v; people[people.length - 1].corr = true; }
+      else if (n === 'citation_author_orcid') people[people.length - 1].orcid = /^http/.test(v) ? v : 'https://orcid.org/' + v;
+    });
+  }
+  // what the marks and notes mean
+  const byName = n => people.filter(p => { const k = key(p.name); return k && key(n).includes(k); });
+  notes.forEach(nt => {
+    const hit = nt.label ? people.filter(p => p.marks.includes(nt.label)) : [];
+    const email = (nt.text.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/) || [])[0] || '';
+    if (/correspond|to whom/i.test(nt.text)) hit.forEach(p => { p.corr = true; if (email && !p.email) p.email = email; });
+    if (/contributed equally|equal contribution|equally to this work|co-first/i.test(nt.text)) (hit.length ? hit : byName(nt.text)).forEach(p => { p.equal = true; });
+    if (!nt.label && email) { const who = people.find(p => key(nt.text).startsWith(key(p.name))); if (who) { who.corr = true; who.email = who.email || email; } }
+  });
+  document.querySelectorAll('#corresponding-author-list, [id*=corresponding-author i], [class*=corresponding-author i]').forEach(el => {
+    const t = clean(el.textContent);
+    if (t.length < 600) people.forEach(p => { if (key(t).includes(key(p.name))) p.corr = true; });
+  });
+  document.querySelectorAll('[id*=author i] p, [class*=author i] p, [id*=equal i], [class*=equal-contrib i]').forEach(el => {
+    const t = clean(el.textContent);
+    if (t.length < 600 && /contributed equally|equal contribution/i.test(t) && !notes.some(n => t.includes(n.text))) people.forEach(p => { if (key(t).includes(key(p.name))) p.equal = true; });
+  });
+  if (people.length && !authors.length) authors = people.map(p => p.name);
+
   // ---------- abstract ----------
   let abstract = [];
   if (ieee && ieee.abstract) abstract = [clean(ieee.abstract.replace(/<[^>]+>/g, ' '))];
@@ -184,7 +265,7 @@
 
   if (ieeeMediaPage && !docs.length && !videos.length) docs.push({ url: ieeeMediaPage, name: 'Supplemental Items', label: 'Supplemental Items (open on IEEE Xplore)', kind: 'page', size: '' });
   return {
-    url: location.href, title, authors, journal, date, doi, abstract, figures, videos,
+    url: location.href, title, authors, people, affs, notes, journal, date, doi, abstract, figures, videos,
     embeds, docs, extracted: new Date().toISOString()
   };
 })();

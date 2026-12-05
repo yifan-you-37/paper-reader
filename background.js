@@ -29,8 +29,13 @@ async function handleClick(tab) {
 }
 
 // ---------- article pages report in (detect.js) ----------
+const busy = new Set();     // one decision per tab at a time (a page can report in twice)
 chrome.runtime.onMessage.addListener((msg, sender) => {
-  if (msg && msg.type === 'article-page' && sender.tab) onArticlePage(sender.tab).catch(e => fail(sender.tab.id, e.message));
+  if (!(msg && msg.type === 'article-page' && sender.tab)) return;
+  const k = sender.tab.id + ' ' + norm(sender.tab.url);
+  if (busy.has(k)) return;
+  busy.add(k);
+  onArticlePage(sender.tab).catch(e => fail(sender.tab.id, e.message)).finally(() => setTimeout(() => busy.delete(k), 3000));
 });
 
 async function onArticlePage(tab) {
@@ -94,6 +99,8 @@ async function openViewer(tab, mode) {
   data.tabId = mode === 'replace' ? null : tab.id;      // the article tab, used to fetch files some sites block
   const key = 'a' + Date.now() + '-' + tab.id;
   await S.set({ [key]: data });
+  const old = Object.keys(await S.get(null)).filter(k => /^a\d+-/.test(k)).sort((a, b) => parseInt(b.slice(1)) - parseInt(a.slice(1))).slice(30);
+  if (old.length) await S.remove(old);
   let viewerId = tab.id;
   if (mode === 'replace') await S.set({ ['shown:' + tab.id + ':' + norm(data.url)]: 1 });
   else viewerId = (await chrome.tabs.create({ url: 'about:blank', index: tab.index + 1, openerTabId: tab.id })).id;

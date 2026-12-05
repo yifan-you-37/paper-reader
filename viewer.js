@@ -182,11 +182,44 @@
     } catch (e) { /* offline or GitHub unreachable: skip quietly */ }
   })();
 
+
   // ---------- header ----------
   const sub = [D.journal, D.date, D.doi ? 'doi:' + D.doi : ''].filter(Boolean).join('  ·  ');
   if (sub) main.append($('div', 'sub', sub));
   main.append($('h1', '', D.title));
-  if (D.authors.length) main.append($('div', 'authors', D.authors.join(', ')));
+  const people = D.people || [];
+  if (people.length) {
+    const many = (D.affs || []).length > 1;
+    const box = $('div', 'authors');
+    people.forEach((p, i) => {
+      const s = $('span', 'au', p.name), sup = $('sup');
+      if (many && p.aff.length) sup.append(p.aff.map(a => a + 1).join(','));
+      if (p.equal) sup.append($('span', 'mk', '†'));
+      if (p.corr) {
+        const m = $(p.email ? 'a' : 'span', 'mk', '✉');
+        m.title = p.email ? 'Corresponding author: ' + p.email : 'Corresponding author';
+        if (p.email) m.href = 'mailto:' + p.email;
+        sup.append(m);
+      }
+      if (p.orcid) { const o = $('a', 'orcid', 'iD'); o.href = p.orcid; o.target = '_blank'; o.title = 'ORCID profile'; sup.append(o); }
+      if (sup.childNodes.length) s.append(sup);
+      box.append(s);
+      if (i < people.length - 1) box.append(', ');
+    });
+    main.append(box);
+    const legend = [];
+    if (people.some(p => p.corr)) legend.push('✉ corresponding author');
+    if (people.some(p => p.equal)) legend.push('† contributed equally');
+    if (people.some(p => p.orcid)) legend.push('iD ORCID');
+    if (legend.length) main.append($('div', 'legend', legend.join('   ·   ')));
+    if ((D.affs || []).length) {
+      const ol = $(many ? 'ol' : 'ul', 'affs' + (many ? '' : ' single'));
+      D.affs.forEach(a => ol.append($('li', '', a)));
+      main.append(ol);
+    }
+    const extra = (D.notes || []).filter(n => !/correspond|to whom|contributed equally|equal contribution|equally to this work/i.test(n.text) && !people.some(p => p.corr && p.email && n.text.includes(p.email)));
+    extra.forEach(n => main.append($('div', 'anote', (n.label ? n.label + ' ' : '') + n.text)));
+  } else if (D.authors.length) main.append($('div', 'authors', D.authors.join(', ')));
 
   const section = (title, id) => { const h = $('h2', '', title); h.id = id; main.append(h); return h; };
 

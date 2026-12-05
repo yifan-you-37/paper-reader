@@ -28,7 +28,15 @@ a { color: var(--link); }
 main { max-width: 1120px; margin: 0 auto; padding: 26px 24px 80px; }
 .sub { color: var(--muted); font-size: 13px; }
 h1 { font-size: 27px; line-height: 1.25; margin: 6px 0 10px; color: var(--head); }
-.authors { color: var(--authors); }
+.authors { color: var(--authors); line-height: 1.7; }
+.authors sup { font-size: 11px; margin-left: 1px; color: var(--muted); }
+.authors sup .mk { margin-left: 2px; color: var(--link); text-decoration: none; }
+.authors sup .orcid { margin-left: 3px; font-size: 9px; font-weight: 700; color: #fff; background: #a6ce39; border-radius: 50%; padding: 1px 3px; text-decoration: none; vertical-align: 1px; }
+.legend { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.affs { font-size: 13px; color: var(--muted); margin: 10px 0 0; padding-left: 22px; }
+.affs.single { list-style: none; padding-left: 0; }
+.affs li { margin: 1px 0; }
+.anote { font-size: 12px; color: var(--muted); margin-top: 6px; }
 h2 { font-size: 18px; color: var(--head); border-bottom: 1px solid var(--line); padding-bottom: 6px; margin: 40px 0 16px; scroll-margin-top: 50px; }
 .abstract p { margin: 0 0 12px; color: var(--text2); }
 .fig { margin: 0 0 38px; }

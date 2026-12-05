@@ -2,7 +2,8 @@
 
 A Chrome extension for reading journal articles. Click the toolbar button on an article page and a reader tab opens next to it with:
 
-- title, authors, journal, date and DOI
+- title, journal, date and DOI
+- authors with their affiliations (numbered), corresponding authors (✉, linked to their email when the page gives it), equal contributions (†) and ORCID links
 - the abstract
 - every figure at full size with its caption (click a figure to open the full-resolution image)
 - the supplementary videos in a grid, each paused at its halfway frame, with Play all / Pause all / All to middle / All to start
@@ -58,6 +59,10 @@ When a newer version is on GitHub, a yellow **Update available** label appears a
 - **"Could not load it here":** the publisher refused the download. Some sites (science.org) only allow downloads from their own page, so the reader fetches through the article tab, or, when the reader replaced that tab, through a background tab it opens on the article and closes again after 45 seconds idle. If that also fails, use **Open in tab**.
 - **No videos found:** some journals list supplementary files on a separate page. Open that page and click the button there.
 - **.avi files:** Chrome can't play them; the card links to the download.
+
+## Where downloaded files go
+
+Nothing is saved to your disk unless you click a download or Save link. Videos, PDFs, Word files and zips that the reader fetches are kept in the reader tab's memory and are freed when you close that tab. The article details (title, authors, links) are kept in Chrome's temporary session storage so the tab can be reloaded; only the 30 most recent are kept, and all of it is cleared when Chrome quits. Files played straight from the publisher can also sit in Chrome's normal browser cache, as with any website.
 
 ## Files
 
