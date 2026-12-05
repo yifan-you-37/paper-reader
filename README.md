@@ -32,7 +32,11 @@ On PubMed, PMC, Europe PMC, ResearchGate, Semantic Scholar and similar sites, cl
 
 An Inoreader-style column view of your journal feeds: feeds on the left, articles in the middle, the reader on the right.
 Open it by right-clicking the toolbar icon → **Open paper feeds**, from the **Feeds** link in the reader, or from Settings.
-The first time, paste your feed addresses (one per line); they stay in your browser only. A line can also be a list of feeds (a `feeds.json` like robofeed's, or an OPML file): every feed in it is added, with its description under the name, and feeds are added, renamed and removed as the list changes.
+**Manage feeds** (in the left column, or from Settings) is where feeds are set up; everything there stays in your browser:
+- **Your feeds**: every feed you have, in your order (drag ⠿), each with a switch to hide it from Paper Feeds, a name you can change, and its description.
+- **Add feeds**: a feed address (RSS or Atom) or a list of feeds (a `feeds.json` like robofeed's, or an OPML file); feeds in a list are added, renamed and removed as the list changes.
+- **Zotero collections**: paste a read-only Zotero API key, then tick collections in the tree. A collection can include its subcollections, and a subcollection can be added on its own. Its papers show up as a feed, newest additions first, and the feed follows the collection: papers you add appear, papers you remove go. Refreshing asks Zotero only for changes.
+- **Your PDFs**: if Zotero syncs your files to WebDAV (pCloud US/EU, or any address), Zotero papers get a **My PDF** button (f) that opens your own stored PDF.
 
 - Clicking an article shows the feed's abstract and figures at once. Meanwhile the publisher's page is loaded in an invisible frame inside the feeds page and read; pages that refuse that are opened as a background tab in a collapsed "Paper Reader" tab group and closed again; the full reader (videos, supplements) then replaces the preview.
 - Publishers whose pages refuse the invisible frame (bot checks, or the article missing because the frame isn't logged in) are remembered for two weeks; their articles go straight to the background tab. The **Memory** box shows how many, with a **forget** link.
@@ -42,9 +46,9 @@ The first time, paste your feed addresses (one per line); they stay in your brow
 - The **Memory** box shows how many articles are loaded, the files they hold in memory, and the space used for saved data.
 - **Mark unread** (m), **Star** (s) and **Archive** (e) sit above the reader and on each article when you hover it. Archive hides an article from your feeds and moves on to the next one; it stays in **Archive**, where you can move it back. Starred and archived articles are kept even after they leave the feed. Archiving and "All read" can be undone from the message that pops up.
 - Search (/) filters titles, authors and abstracts; sort newest or oldest first; **Reader in tab** (v) opens the reader in its own tab; **Copy link** copies the DOI link.
-- Drag a feed up or down in the left column to reorder the feeds (⚙ Settings can put them back in the feed list's order). Settings can also hide the unread counts and the number of archived articles.
+- ⚙ Settings can hide the unread counts and the number of archived articles.
 - **⚙ Settings** in the left column: how many articles stay loaded, how many are read ahead, how many publisher pages are read at once, how many articles' details are remembered, how long unread articles are kept after they leave a feed, the refresh interval, marking read on open, and showing the Memory box (or hide it with its ×).
-- Read/unread marks are kept in the extension (not synced with Inoreader). **Edit feeds** changes the feed list; rename a feed with its ✎ or by double-clicking it (clear the name to go back to the feed's own title). Press **?** for all keyboard shortcuts.
+- Read/unread marks are kept in the extension (not synced with Inoreader). Press **?** for all keyboard shortcuts.
 ## Publishers it has been written against
 
 | Publisher | Notes |
@@ -99,5 +103,7 @@ Nothing is saved to your disk unless you click a download or Save link. Videos, 
 - `framefetch.js` runs only inside the reader's hidden publisher frame and downloads files the publisher blocks from elsewhere.
 - `detect.js` runs on every page and only reports whether it looks like a journal article (it reads the page's citation tags; nothing is sent anywhere).
 - `options.html`, `options.js`, `theme.js` are the settings page and theme switching.
-- `zip.js` is a small zip reader used to unpack movie zips in the browser.
+- `feeds.html`, `feeds.js`, `feeds.css` are Paper Feeds; `manage.html`, `manage.js`, `manage.css` are Manage feeds.
+- `feedlib.js` is shared by both: feed lists, feed order, Zotero collections (Zotero web API) and your stored PDFs (WebDAV).
+- `zip.js` is a small zip reader used to unpack movie zips and Zotero's stored files in the browser.
 - `mammoth.browser.min.js` is [mammoth.js](https://github.com/mwilliamson/mammoth.js) 1.13.0, used to convert .docx files (BSD 2-Clause, see `THIRD_PARTY_NOTICES.md`).

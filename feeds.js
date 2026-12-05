@@ -29,7 +29,7 @@
   // sources: what you entered (feed addresses, or feed directories like robofeed's feeds.json / an OPML file);
   // feedUrls: the feeds they come to. dirs: the directories' last copy.
   let sources = [], dirs = {}, feedUrls = [], feeds = {}, current = 'all', list = [], selId = null, query = '';
-  let feedOrder = [];   // your order of the feeds (drag them in the left column); feeds not in it follow in list order
+  let cfg = { feedUrls: [], feedOrder: [], hiddenFeeds: {}, feedNames: {}, zotero: {}, webdav: {}, dirs: {} };   // set on Manage feeds
   let readIds = {}, archived = {}, starred = {}, feedNames = {};   // feedNames: url → your own name for it      // id → time; archived/starred also keep a copy of the article
   const keyOf = id => { let h = 5381; for (let i = 0; i < id.length; i++) h = (h * 33 ^ id.charCodeAt(i)) >>> 0; return 'f' + h.toString(36) + id.length.toString(36); };
 
@@ -68,36 +68,21 @@
     if (doi) return 'https://doi.org/' + doi[0].replace(/[.,;)]+$/, '');
     return link;
   }
-  // ---------- feed directories ----------
-  const looksDir = u => /\.(json|opml)(\?|#|$)/i.test(u);
-  function parseDir(text, url) {
-    const t = text.trim();
-    if (t[0] === '{' || t[0] === '[') {
-      const j = JSON.parse(t), arr = Array.isArray(j) ? j : (j.feeds || []);
-      return { title: j.title || '', feeds: arr.map(f => ({ url: f.url || f.xmlUrl || f.feed_url, title: f.title || f.name || '', description: f.description || '', journals: f.journals || [] })).filter(f => f.url) };
-    }
-    const doc = new DOMParser().parseFromString(t, 'text/xml');
-    if (!doc.querySelector('opml')) throw new Error('not a feed list');
-    return { title: (doc.querySelector('head > title') || {}).textContent || '',
-      feeds: [...doc.querySelectorAll('outline[xmlUrl]')].map(o => ({ url: o.getAttribute('xmlUrl'), title: o.getAttribute('title') || o.getAttribute('text') || '', description: o.getAttribute('description') || '', journals: [] })) };
-  }
-  function expand() {                                          // sources → the feeds to show, in order, no repeats
-    const out = [];
-    for (const src of sources) for (const u of (dirs[src] ? dirs[src].feeds.map(f => f.url) : [src])) if (!out.includes(u)) out.push(u);
-    const pos = u => { const i = feedOrder.indexOf(u); return i < 0 ? Infinity : i; };
-    feedUrls = out.map((u, i) => [u, i]).sort((a, b) => (pos(a[0]) - pos(b[0])) || (a[1] - b[1])).map(x => x[0]);
-  }
-  const metaOf = url => { for (const src of sources) { const f = dirs[src] && dirs[src].feeds.find(x => x.url === url); if (f) return f; } return null; };
+  // ---------- feed lists, order, hidden feeds (all set on the Manage feeds page) ----------
+  function expand() { cfg.dirs = dirs; cfg.feedUrls = sources; feedUrls = FeedLib.visibleFeeds(cfg); }
+  const zpick = id => ((cfg.zotero || {}).picks || []).find(p => p.id === id);
+  const metaOf = url => {
+    for (const src of sources) { const f = dirs[src] && dirs[src].feeds.find(x => x.url === url); if (f) return f; }
+    const p = zpick(url); if (p) return { title: p.name, description: 'Zotero' + (p.path && p.path !== p.name ? ' · ' + p.path : '') + (p.sub ? ' · with subcollections' : ''), journals: [] };
+    return null;
+  };
   async function refreshDirs() {
     let bad = 0;
     await Promise.all(sources.map(async src => {
-      if (!looksDir(src) && !dirs[src]) return;
+      if (!FeedLib.looksDir(src) && !dirs[src]) return;
       try {
-        const r = await fetch(src, { cache: 'no-cache' });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        const text = await r.text();
-        if (!looksDir(src) && /^\s*<(\?xml[^>]*>\s*)?(rss|feed)\b/.test(text)) return;   // a plain feed after all
-        const d = parseDir(text, src); d.fetched = Date.now();
+        const d = await FeedLib.fetchDir(src);
+        if (!d) return;                                          // a plain feed after all
         dirs[src] = d; await L.set({ ['dir:' + src]: d });
       } catch (e) { bad++; if (dirs[src]) dirs[src].error = e.message; }
     }));
@@ -106,11 +91,19 @@
   }
 
   async function refresh() {
-    if (!sources.length) return;
+    if (!sources.length && !((cfg.zotero || {}).picks || []).length) return;
     byId('status').textContent = 'Refreshing…';
     let bad = await refreshDirs();
     await Promise.all(feedUrls.map(async url => {
       try {
+        if (FeedLib.isZotero(url)) {                 // a Zotero collection: shows exactly what's in it now
+          const pick = zpick(url);
+          if (!pick || !cfg.zotero.key) throw new Error('Zotero isn\'t connected (Manage feeds)');
+          const f = await FeedLib.zoteroFeed(pick, cfg.zotero.key, feeds[url]);
+          f.fetched = Date.now();
+          feeds[url] = f; await L.set({ ['feed:' + url]: f });
+          return;
+        }
         const r = await fetch(url, { cache: 'no-cache' });
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const f = parseFeed(await r.text(), url);
@@ -138,7 +131,7 @@
 
   // ---------- read / star / archive ----------
   const isRead = id => !!readIds[id];
-  const copyOf = it => ({ id: it.id, feed: it.feed, title: it.title, link: it.link, html: it.html, date: it.date, authors: it.authors, thumb: it.thumb, pub: it.pub });
+  const copyOf = it => ({ id: it.id, feed: it.feed, title: it.title, link: it.link, html: it.html, date: it.date, authors: it.authors, thumb: it.thumb, pub: it.pub, zotero: it.zotero });
   let saveT = null;
   function save() {
     clearTimeout(saveT);
@@ -185,21 +178,6 @@
 
   // ---------- left column ----------
   const shortName = url => feedNames[url] || (metaOf(url) || {}).title || (feeds[url] && feeds[url].title) || url.split('/').pop().replace(/\.xml$/, '');
-  function renameFeed(url, row) {
-    const nm = row.querySelector('.nm'), inp = $('input', 'ren');
-    inp.value = shortName(url); inp.placeholder = (feeds[url] && feeds[url].title) || '';
-    nm.replaceWith(inp); inp.focus(); inp.select();
-    let done = false;
-    const finish = ok => {
-      if (done) return; done = true;
-      const v = inp.value.trim();
-      if (ok) { if (v && v !== ((feeds[url] && feeds[url].title) || '')) feedNames[url] = v; else delete feedNames[url]; L.set({ feedNames }); }
-      renderFeeds(); renderList(true);
-    };
-    inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); };
-    inp.onblur = () => finish(true);
-    inp.onclick = e => e.stopPropagation();
-  }
   const feedItems = url => ((feeds[url] || {}).items || []).filter(x => !archived[x.id]);
   function renderFeeds() {
     const fl = byId('flist'); fl.textContent = '';
@@ -209,11 +187,6 @@
       if (err) r.title = 'Could not load: ' + err;
       r.dataset.u = id;
       r.onclick = e => {
-        if (e.detail === 2 && feedUrls.includes(id)) {              // double-click: rename (the first click redrew the list)
-          const now = byId('flist').querySelector('.feed[data-u="' + CSS.escape(id) + '"]');
-          if (now) renameFeed(id, now);
-          return;
-        }
         if (current === id && e.detail > 1) return;
         current = id; renderFeeds(); renderList();
       };
@@ -228,44 +201,17 @@
     fl.append($('div', 'fsep'));
     for (const u of feedUrls) {
       row(u, shortName(u), uc(unread(u)), (feeds[u] || {}).error);
-      dragRow(fl.lastChild, u);
-      const r = fl.lastChild, pen = $('a', 'pen', '✎'), m = metaOf(u);
+      const r = fl.lastChild, m = metaOf(u);
       if (m && m.description) {
         const d = $('div', 'fdesc', m.description); r.classList.add('hasdesc'); r.append(d);
         if (!r.title) r.title = m.description + (m.journals && m.journals.length ? '\n\nJournals: ' + m.journals.join(', ') : '');
       }
-      pen.title = 'Rename (or double-click the name). Clear the name to go back to the feed\'s own title.';
-      pen.onclick = e => { e.stopPropagation(); renameFeed(u, r); };
-      r.insertBefore(pen, r.querySelector('.ct'));
+    }
+    if (!feedUrls.length) {
+      const p = $('p', 'muted nofeeds', 'No feeds yet. ');
+      const a = $('a', '', 'Add feeds or Zotero collections'); a.onclick = openManage; p.append(a); fl.append(p);
     }
     document.title = (total && O.showUnreadCounts ? '(' + total + ') ' : '') + 'Paper Feeds';
-  }
-
-  // ---------- reordering feeds: drag a feed up or down in the left column ----------
-  let dragging = null;
-  function dragRow(r, url) {
-    r.draggable = true;
-    r.ondragstart = e => { dragging = url; r.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', url); };
-    r.ondragend = () => { dragging = null; byId('flist').querySelectorAll('.dragging,.drop-above,.drop-below').forEach(x => x.classList.remove('dragging', 'drop-above', 'drop-below')); };
-    r.ondragover = e => {
-      if (!dragging || dragging === url) return;
-      e.preventDefault(); e.dataTransfer.dropEffect = 'move';
-      const below = e.offsetY > r.offsetHeight / 2;
-      r.classList.toggle('drop-below', below); r.classList.toggle('drop-above', !below);
-    };
-    r.ondragleave = () => r.classList.remove('drop-above', 'drop-below');
-    r.ondrop = e => {
-      e.preventDefault();
-      if (!dragging || dragging === url) return;
-      const below = r.classList.contains('drop-below');
-      moveFeed(dragging, url, below);
-    };
-  }
-  function moveFeed(from, to, after) {
-    const order = feedUrls.filter(u => u !== from);
-    order.splice(order.indexOf(to) + (after ? 1 : 0), 0, from);
-    feedOrder = order; L.set({ feedOrder });
-    expand(); renderFeeds();
   }
 
   // ---------- middle column ----------
@@ -574,12 +520,27 @@
     byId('aStar').textContent = starred[it.id] ? '★ Starred' : '☆ Star';
     byId('aStar').classList.toggle('on', !!starred[it.id]);
     byId('aArch').textContent = archived[it.id] ? '↩ Unarchive' : '⤓ Archive';
+    byId('aPdf').hidden = !(it.zotero && it.zotero.att);
   }
   byId('aRead').onclick = () => { const it = selItem(); if (it) setRead(it.id, !isRead(it.id)); };
   byId('aStar').onclick = () => { const it = selItem(); if (it) setStar(it, !starred[it.id]); };
   byId('aArch').onclick = () => { const it = selItem(); if (it) setArchived(it, !archived[it.id]); };
   byId('aPub').onclick = () => { const it = selItem(); if (it) chrome.tabs.create({ url: it.pub }); };
   byId('aTab').onclick = () => openReaderTab();
+  byId('aPdf').onclick = () => openMyPdf();
+  async function openMyPdf() {
+    const it = selItem(); if (!it || !it.zotero || !it.zotero.att) return;
+    const c = (await L.get({ webdav: {} })).webdav;
+    if (!c.user) { flash('Set up your PDF storage first. ', openManage); return; }
+    const b = byId('aPdf'), was = b.textContent; b.textContent = 'Opening…'; b.disabled = true;
+    try {
+      const f = await FeedLib.storedFile(it.zotero.att, c);
+      const url = URL.createObjectURL(f.blob);
+      chrome.tabs.create({ url });
+      setTimeout(() => URL.revokeObjectURL(url), 10 * 60000);
+    } catch (e) { flash('Could not open your PDF: ' + e.message); }
+    finally { b.textContent = was; b.disabled = false; }
+  }
   byId('aCopy').onclick = () => {
     const it = selItem(); if (!it) return;
     const doi = /doi\.org\/(10\.[^\s?#]+)/.exec(it.pub);
@@ -611,11 +572,12 @@
     else if (k === 'e' && it) setArchived(it, !archived[it.id]);
     else if (k === 'o' && it) chrome.tabs.create({ url: it.pub, active: !shift });
     else if (k === 'v' && it) openReaderTab();
+    else if (k === 'f' && it && it.zotero && it.zotero.att) openMyPdf();
     else if (k === 'r') refresh();
     else if (k === '/') { byId('search').focus(); byId('search').select(); }
     else if (k === '?') byId('helpDlg').showModal();
   }
-  const KEYS = /^[jkmnpsevor\/?]$/;
+  const KEYS = /^[jkmnpsevorf\/?]$/;
   addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || document.querySelector('dialog[open]')) return;
     if (KEYS.test(e.key)) { e.preventDefault(); key(e.key, e.shiftKey); }
@@ -638,17 +600,29 @@
     flash(ids.length + ' marked read. ', () => { for (const id of ids) delete readIds[id]; save(); renderFeeds(); renderList(true); });
   };
   byId('openSettings').onclick = () => openSettings();
-  byId('editFeeds').onclick = () => { byId('feedText').value = sources.join('\n'); byId('feedDlg').showModal(); };
+  function openManage() { chrome.tabs.create({ url: chrome.runtime.getURL('manage.html') }); }
+  byId('editFeeds').onclick = openManage;
   byId('helpBtn').onclick = () => byId('helpDlg').showModal();
-  byId('feedDlg').addEventListener('close', async () => {
-    if (byId('feedDlg').returnValue !== 'save') return;
-    sources = byId('feedText').value.split(/\s+/).map(s => s.trim()).filter(s => /^https?:\/\//.test(s));
-    await L.set({ feedUrls: sources });
-    for (const k in dirs) if (!sources.includes(k)) delete dirs[k];
-    expand();
+
+  // Manage feeds (in another tab) changed something: follow along
+  chrome.storage.onChanged.addListener(async (ch, area) => {
+    if (area !== 'local' || !Object.keys(ch).some(k => FeedLib.CONFIG_KEYS.includes(k))) return;
+    const before = JSON.stringify([sources, ((cfg.zotero || {}).picks || []).map(p => [p.id, p.sub]), (cfg.zotero || {}).key]);
+    await loadConfig();
+    const fc = await L.get(feedUrls.filter(u => !feeds[u]).map(u => 'feed:' + u));
+    for (const u of feedUrls) if (!feeds[u] && fc['feed:' + u]) feeds[u] = fc['feed:' + u];
     if (!['all', 'starred', 'archive'].includes(current) && !feedUrls.includes(current)) current = 'all';
-    renderFeeds(); refresh();
+    renderFeeds(); renderList(true);
+    const after = JSON.stringify([sources, ((cfg.zotero || {}).picks || []).map(p => [p.id, p.sub]), (cfg.zotero || {}).key]);
+    if (before !== after || feedUrls.some(u => !feeds[u])) refresh();   // new feeds or collections: load them
   });
+  async function loadConfig() {
+    cfg = await FeedLib.loadState();
+    sources = cfg.feedUrls; feedNames = cfg.feedNames;
+    for (const k in dirs) if (!sources.includes(k)) delete dirs[k];
+    for (const k in cfg.dirs) if (!dirs[k]) dirs[k] = cfg.dirs[k];
+    expand();
+  }
 
   // ---------- settings of this page ----------
   const saveOpts = () => L.set({ feedOpts: O });
@@ -657,7 +631,6 @@
     for (const k in LIMITS) { const i = f.elements[k]; i.min = LIMITS[k][0]; i.max = LIMITS[k][1]; i.value = O[k]; }
     f.elements.autoRead.checked = O.autoRead; f.elements.showMemory.checked = O.showMemory;
     f.elements.showUnreadCounts.checked = O.showUnreadCounts; f.elements.showArchiveCount.checked = O.showArchiveCount;
-    byId('resetOrder').hidden = !feedOrder.length;
     byId('optDlg').showModal();
   }
   byId('optDlg').addEventListener('close', () => {
@@ -673,10 +646,6 @@
     for (const k in LIMITS) f.elements[k].value = OPTS[k];
     f.elements.autoRead.checked = OPTS.autoRead; f.elements.showMemory.checked = OPTS.showMemory;
     f.elements.showUnreadCounts.checked = OPTS.showUnreadCounts; f.elements.showArchiveCount.checked = OPTS.showArchiveCount;
-  };
-  byId('resetOrder').onclick = () => {
-    feedOrder = []; L.set({ feedOrder }); expand(); renderFeeds();
-    byId('resetOrder').hidden = true; flash('Feeds are back in the order of your feed list.');
   };
   byId('chromeSettings').onclick = () => chrome.runtime.openOptionsPage();
   let refreshTimer = null;
@@ -721,18 +690,16 @@
 
   // ---------- start ----------
   (async () => {
-    const st = await L.get({ feedUrls: DEFAULT_FEEDS, readIds: {}, archived: {}, starred: {}, feedOpts: {}, feedUnreadOnly: null, feedNames: {}, feedOrder: [] });
-    feedNames = st.feedNames; sources = st.feedUrls; feedOrder = st.feedOrder;
-    const dc = await L.get(sources.map(u => 'dir:' + u));
-    for (const u of sources) if (dc['dir:' + u]) dirs[u] = dc['dir:' + u];
-    expand(); readIds = st.readIds; archived = st.archived; starred = st.starred;
+    const st = await L.get({ readIds: {}, archived: {}, starred: {}, feedOpts: {}, feedUnreadOnly: null });
+    await loadConfig();
+    readIds = st.readIds; archived = st.archived; starred = st.starred;
     Object.assign(O, st.feedOpts);
     if (st.feedUnreadOnly != null && st.feedOpts.unreadOnly == null) O.unreadOnly = st.feedUnreadOnly;   // older setting
     const cached = await L.get(feedUrls.map(u => 'feed:' + u));
     for (const u of feedUrls) if (cached['feed:' + u]) feeds[u] = cached['feed:' + u];
     applyOpts();
     renderFeeds(); renderList();
-    if (!sources.length) { byId('feedText').value = ''; byId('feedDlg').showModal(); return; }   // first visit: ask for the feeds
+    if (!feedUrls.length) { renderList(); return; }       // nothing yet: the left column offers Manage feeds
     await refresh();
   })();
 })();

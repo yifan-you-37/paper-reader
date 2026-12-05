@@ -13,7 +13,7 @@
   <div id="flist"></div>
   <div id="mem"></div>
   <div class="sidefoot">
-    <a id="editFeeds">Edit feeds</a>
+    <a id="editFeeds" title="Add, hide, rename and reorder feeds; Zotero collections">Manage feeds</a>
     <a id="openSettings">⚙ Settings</a>
     <a id="helpBtn" title="Keyboard shortcuts (?)">?</a>
   </div>
@@ -39,6 +39,7 @@
     <button id="aStar" title="s">☆ Star</button>
     <button id="aArch" title="e: hide it from your feeds; it stays in Archive">⤓ Archive</button>
     <span class="gap"></span>
+    <button id="aPdf" title="f: your PDF of this paper, from Zotero's file storage" hidden>My PDF</button>
     <button id="aCopy" title="Copy the article's DOI link">Copy link</button>
     <button id="aTab" title="v: open this reader in its own tab">Reader in tab ⤢</button>
     <button id="aPub" title="o">Publisher ↗</button>
@@ -52,15 +53,6 @@
   <div id="flash" hidden></div>
 </section>
 
-<dialog id="feedDlg">
-  <form method="dialog">
-    <h3>Feeds</h3>
-    <p class="muted">One address per line: a feed (RSS or Atom), or a list of feeds (a feeds.json like robofeed's, or an OPML file). Feeds in a list are added, renamed and removed as the list changes.</p>
-    <textarea id="feedText" rows="8" spellcheck="false"></textarea>
-    <div class="dlgbtns"><button value="cancel">Cancel</button> <button value="save">Save</button></div>
-  </form>
-</dialog>
-
 <dialog id="optDlg">
   <form method="dialog" id="optForm">
     <h3>Feed settings</h3>
@@ -71,7 +63,7 @@
     <fieldset><legend>Left column</legend>
       <label class="chk"><input type="checkbox" name="showUnreadCounts"> Show unread counts next to the feeds</label>
       <label class="chk"><input type="checkbox" name="showArchiveCount"> Show the number of archived articles</label>
-      <p class="muted small">Drag a feed up or down to reorder the feeds. <a id="resetOrder" hidden>Back to the order of the feed list</a></p>
+      <p class="muted small">Add, hide, rename and reorder feeds in <b>Manage feeds</b>.</p>
     </fieldset>
     <fieldset><legend>Memory and loading</legend>
       <label class="num">Keep the last <input type="number" name="keepLoaded"> articles loaded <span class="muted">(videos and all; older ones are unloaded)</span></label>
@@ -98,6 +90,7 @@
       <tr><td><b>e</b></td><td>archive / unarchive (and go to the next article)</td></tr>
       <tr><td><b>o</b></td><td>publisher's page in a new tab (<b>Shift+o</b>: in the background)</td></tr>
       <tr><td><b>v</b></td><td>this reader in its own tab</td></tr>
+      <tr><td><b>f</b></td><td>your PDF (Zotero papers)</td></tr>
       <tr><td><b>/</b></td><td>search (Esc clears)</td></tr>
       <tr><td><b>r</b></td><td>refresh feeds</td></tr>
       <tr><td><b>?</b></td><td>this list</td></tr>
@@ -105,6 +98,8 @@
     <div class="dlgbtns"><button value="close">Close</button></div>
   </form>
 </dialog>
+<script src="zip.js"></script>
+<script src="feedlib.js"></script>
 <script src="feeds.js"></script>
 </body>
 </html>

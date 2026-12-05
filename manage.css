@@ -1,0 +1,54 @@
+body.manage main { max-width: 860px; }
+.manage [hidden] { display: none !important; }
+.manage .top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.manage .top a { font-size: 14px; text-decoration: none; }
+.manage section { margin-top: 8px; }
+.manage .small { font-size: 13px; }
+.manage code { font-size: 12.5px; background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; }
+.manage a { cursor: pointer; }
+.manage .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.manage input[type=url], .manage input[type=password], .manage input:not([type]), .manage select {
+  background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; font: inherit; font-size: 14px; }
+.manage #addUrl, .manage #zKey { flex: 1; min-width: 220px; }
+.manage button { background: var(--btn); color: var(--text); border: 1px solid var(--btn-line); border-radius: 4px; padding: 5px 14px; font: 14px system-ui, sans-serif; cursor: pointer; }
+.manage button:hover { background: var(--btn-hover); }
+.manage label { display: flex; gap: 10px; align-items: center; margin: 8px 0; font-size: 14px; }
+.manage #dForm label > :is(input, select) { flex: 1; max-width: 420px; }
+.manage .ok { color: var(--ok); } .manage .bad { color: var(--bad); }
+
+/* feeds */
+#feedList { border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.fr { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line2); }
+.fr:last-child { border-bottom: 0; }
+.fr.off .nmIn, .fr.off .desc { opacity: .5; }
+.fr .grip, .grip { cursor: grab; color: var(--muted); user-select: none; }
+.fr .main { flex: 1; min-width: 0; }
+.fr .nmIn { width: 100%; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 2px 6px; margin-left: -7px; font-weight: 600; color: var(--head); font-size: 14px; }
+.fr .nmIn:hover, .fr .nmIn:focus { border-color: var(--line); background: var(--bg); }
+.fr .desc { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fr .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 0 7px; white-space: nowrap; }
+.fr .tag.z { color: #c0392b; border-color: #c0392b66; }
+.fr .x { color: var(--muted); font-size: 16px; padding: 0 4px; }
+.fr .x:hover { color: var(--bad); }
+.fr.dragging { opacity: .4; }
+.fr.drop-above { box-shadow: inset 0 2px 0 var(--link); }
+.fr.drop-below { box-shadow: inset 0 -2px 0 var(--link); }
+#feedList .empty { padding: 14px; color: var(--muted); font-size: 14px; }
+
+/* sources */
+#sources { list-style: none; padding: 0; margin: 10px 0 0; font-size: 13px; }
+#sources li { display: flex; gap: 8px; align-items: center; padding: 3px 0; }
+#sources li .u { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text2); }
+#sources li .k { color: var(--muted); white-space: nowrap; }
+
+/* Zotero tree */
+#zTree .lib { margin: 14px 0 4px; font-weight: 600; color: var(--head); font-size: 14px; }
+#zTree ul { list-style: none; margin: 0; padding-left: 20px; }
+#zTree > ul, #zTree .libtree { padding-left: 0; }
+#zTree li > .c { display: flex; gap: 8px; align-items: center; padding: 2px 0; font-size: 14px; }
+#zTree li > .c label { margin: 0; gap: 6px; }
+#zTree .n { color: var(--muted); font-size: 12px; }
+#zTree .subt { font-size: 12px; color: var(--muted); }
+#zTree .subt input:disabled + span { opacity: .5; }
+#zTree .tw { width: 14px; color: var(--muted); cursor: pointer; user-select: none; text-align: center; }
+#zTree li.closed > ul { display: none; }
