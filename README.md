@@ -80,7 +80,7 @@ When a newer version is on GitHub, a yellow **Update available** label appears a
 ## Troubleshooting
 
 - **Red "!" on the button:** the page couldn't be read (for example a `chrome://` page or a PDF). Hover over the button for the reason.
-- **"Could not load it here":** the publisher refused the download. Some sites (science.org, sagepub.com) only allow downloads from their own page, so the reader fetches through the publisher's tab when it is still open. When the reader replaced that tab, it loads the publisher's page invisibly inside the reader and fetches from there; only if that fails does it open the page in a minimized window, closed again after 45 seconds idle. If all of that fails, use **Open in tab**.
+- **"Could not load it here":** the publisher refused the download. Some sites (science.org, sagepub.com) only allow downloads from their own page, so the reader fetches through the publisher's tab when it is still open. When the reader replaced that tab, it loads the publisher's page invisibly inside the reader and fetches from there; only if that fails does it open the page as a background tab in a collapsed "Paper Reader" tab group, closed again after 45 seconds idle. If all of that fails, use **Open in tab**.
 - **No videos found:** some journals list supplementary files on a separate page. Open that page and click the button there.
 - **.avi files:** Chrome can't play them; the card links to the download.
 
