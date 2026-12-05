@@ -35,6 +35,7 @@ Open it by right-clicking the toolbar icon → **Open paper feeds**, from the **
 The first time, paste your feed addresses (one per line); they stay in your browser only.
 
 - Clicking an article shows the feed's abstract and figures at once. Meanwhile the publisher's page is loaded in an invisible frame inside the feeds page and read; pages that refuse that are opened as a background tab in a collapsed "Paper Reader" tab group and closed again; the full reader (videos, supplements) then replaces the preview.
+- Publishers whose pages refuse the invisible frame (bot checks, or the article missing because the frame isn't logged in) are remembered for two weeks; their articles go straight to the background tab. The **Memory** box shows how many, with a **forget** link.
 - The next two articles in the list are read ahead, so they open instantly ("ready" in the list).
 - Only the last 3 articles you opened stay loaded. Older ones are unloaded, so their videos stop using memory.
 - A feed only lists its newest articles. Unread articles that drop off it are kept (up to 300 per feed, for 90 days); read ones go once they leave the feed.

@@ -299,7 +299,19 @@
     } catch (e) { data = null; why = why || 'error'; }
     fr.src = 'about:blank'; fr.remove(); delete frameInfo[name];
     if (why) {
-      if (why === 'bot-check' || why === 'no-response') { blocked[site] = Date.now(); await L.set({ frameBlocked: blocked }); }
+      const remember = async () => { const b = (await L.get({ frameBlocked: {} })).frameBlocked; b[site] = Date.now(); await L.set({ frameBlocked: b }); };
+      if (why === 'bot-check' || why === 'no-response') await remember();
+      else if (why === 'thin') {
+        // The frame loaded but the article was missing (often: no login inside a frame). If the tab then gets
+        // the article, the frame was the problem: remember this publisher too.
+        const l = (ch, area) => {
+          const v = area === 'session' && ch[key] && ch[key].newValue;
+          if (!v || v.pending) return;
+          chrome.storage.onChanged.removeListener(l);
+          if (!v.error && !thin(v)) remember();
+        };
+        chrome.storage.onChanged.addListener(l);
+      }
       return viaTab(url, key, front, why);
     }
     data.tabId = null;
@@ -417,6 +429,12 @@
     row('Saved', MBs(loc + ses), 'Feeds (' + nArt + ' articles) and read marks: ' + MBs(loc) + '; article details: ' + MBs(ses));
     const nbg = (bg ? bg.running + bg.queued : 0) + running.size + jobs.length;
     if (nbg) row('Reading in background', String(nbg));
+    const fb = (await L.get({ frameBlocked: {} })).frameBlocked, nfb = Object.values(fb).filter(t => Date.now() - t < BLOCK_DAYS * 864e5).length;
+    if (nfb) {
+      const r = $('div', 'mrow'); r.title = 'These publishers refused the invisible frame, so their articles open in a background tab straight away: ' + Object.keys(fb).join(', ');
+      const fg = $('a', '', 'forget'); fg.onclick = () => L.set({ frameBlocked: {} }).then(memory);
+      r.append($('span', '', 'Publishers read in a tab'), $('b', '', nfb + ' ')); r.lastChild.append(fg); box.append(r);
+    }
     const tip = $('div', 'mtip', 'Streaming videos and the page itself aren\'t counted. Chrome\'s Task Manager (Window ▸ Task Manager) shows the full figure.');
     box.append(tip);
   }
