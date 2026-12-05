@@ -14,31 +14,89 @@
   <div id="mem"></div>
   <div class="sidefoot">
     <a id="editFeeds">Edit feeds</a>
-    <a id="openSettings">Settings</a>
+    <a id="openSettings">⚙ Settings</a>
+    <a id="helpBtn" title="Keyboard shortcuts (?)">?</a>
   </div>
 </aside>
 <section id="col">
   <div id="colbar">
     <span id="coltitle">All articles</span>
-    <label class="tog"><input type="checkbox" id="unreadOnly"> Unread only</label>
     <a id="refresh" title="Refresh feeds (r)">↻</a>
     <a id="markAll" title="Mark everything in this list as read">✓ All read</a>
+  </div>
+  <div id="colbar2">
+    <input id="search" type="search" placeholder="Search titles, authors, abstracts  ( / )" spellcheck="false">
+    <label class="tog"><input type="checkbox" id="unreadOnly"> Unread only</label>
+    <a id="sort" title="Sort order">Newest ↓</a>
   </div>
   <div id="status" class="muted"></div>
   <div id="ilist"></div>
 </section>
 <section id="pane">
-  <div id="empty" class="muted">
-    <p>Pick an article on the left.</p>
-    <p class="keys"><b>j</b> / <b>k</b> next / previous · <b>m</b> read / unread · <b>o</b> publisher's page · <b>r</b> refresh</p>
+  <div id="actions" hidden>
+    <button id="aRead" title="m">Mark unread</button>
+    <button id="aStar" title="s">☆ Star</button>
+    <button id="aArch" title="e: hide it from your feeds; it stays in Archive">⤓ Archive</button>
+    <span class="gap"></span>
+    <button id="aCopy" title="Copy the article's DOI link">Copy link</button>
+    <button id="aTab" title="v: open this reader in its own tab">Reader in tab ⤢</button>
+    <button id="aPub" title="o">Publisher ↗</button>
   </div>
+  <div id="slots">
+    <div id="empty" class="muted">
+      <p>Pick an article on the left.</p>
+      <p class="keys">Press <b>?</b> for keyboard shortcuts.</p>
+    </div>
+  </div>
+  <div id="flash" hidden></div>
 </section>
+
 <dialog id="feedDlg">
   <form method="dialog">
     <h3>Feeds</h3>
     <p class="muted">One feed address per line (RSS or Atom).</p>
     <textarea id="feedText" rows="8" spellcheck="false"></textarea>
-    <div class="dlgbtns"><button value="cancel">Cancel</button> <button id="saveFeeds" value="save">Save</button></div>
+    <div class="dlgbtns"><button value="cancel">Cancel</button> <button value="save">Save</button></div>
+  </form>
+</dialog>
+
+<dialog id="optDlg">
+  <form method="dialog" id="optForm">
+    <h3>Feed settings</h3>
+    <fieldset><legend>Reading</legend>
+      <label class="chk"><input type="checkbox" name="autoRead"> Mark an article read when I open it</label>
+      <label class="num">Refresh feeds every <input type="number" name="refreshMin"> minutes</label>
+    </fieldset>
+    <fieldset><legend>Memory and loading</legend>
+      <label class="num">Keep the last <input type="number" name="keepLoaded"> articles loaded <span class="muted">(videos and all; older ones are unloaded)</span></label>
+      <label class="num">Read ahead <input type="number" name="prefetch"> articles <span class="muted">(0 = only the one you open)</span></label>
+      <label class="num">Read up to <input type="number" name="parallel"> publisher pages at once</label>
+      <label class="num">Remember details of the last <input type="number" name="snapshots"> articles <span class="muted">(reopen instantly)</span></label>
+      <label class="chk"><input type="checkbox" name="showMemory"> Show the Memory box</label>
+    </fieldset>
+    <fieldset><legend>Old articles</legend>
+      <label class="num">Keep up to <input type="number" name="keepUnread"> unread articles per feed after they drop off the feed, for <input type="number" name="keepDays"> days</label>
+      <p class="muted small">Starred and archived articles are always kept.</p>
+    </fieldset>
+    <div class="dlgbtns"><a id="chromeSettings">Reader settings (theme, videos…)</a> <span class="gap"></span> <button type="button" id="optDefaults">Defaults</button> <button value="cancel">Cancel</button> <button value="save">Save</button></div>
+  </form>
+</dialog>
+
+<dialog id="helpDlg">
+  <form method="dialog">
+    <h3>Keyboard shortcuts</h3>
+    <table class="keytab">
+      <tr><td><b>j</b> / <b>k</b></td><td>next / previous article</td></tr>
+      <tr><td><b>m</b></td><td>mark read / unread</td></tr>
+      <tr><td><b>s</b></td><td>star / unstar</td></tr>
+      <tr><td><b>e</b></td><td>archive / unarchive (and go to the next article)</td></tr>
+      <tr><td><b>o</b></td><td>publisher's page in a new tab (<b>Shift+o</b>: in the background)</td></tr>
+      <tr><td><b>v</b></td><td>this reader in its own tab</td></tr>
+      <tr><td><b>/</b></td><td>search (Esc clears)</td></tr>
+      <tr><td><b>r</b></td><td>refresh feeds</td></tr>
+      <tr><td><b>?</b></td><td>this list</td></tr>
+    </table>
+    <div class="dlgbtns"><button value="close">Close</button></div>
   </form>
 </dialog>
 <script src="feeds.js"></script>

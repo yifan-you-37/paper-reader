@@ -34,7 +34,8 @@ body.feeds a { cursor: pointer; text-decoration: none; }
 .it img { flex: none; width: 64px; height: 48px; object-fit: cover; border-radius: 3px; background: var(--figbg); }
 .it .ld { font-size: 11px; color: var(--ok); }
 
-#pane { position: relative; min-width: 0; min-height: 0; }
+#pane { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+#slots { position: relative; flex: 1; min-height: 0; }
 #empty { padding: 60px 40px; }
 .keys b { display: inline-block; min-width: 18px; text-align: center; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; color: var(--text); }
 .slot { position: absolute; inset: 0; display: flex; flex-direction: column; }
@@ -51,9 +52,9 @@ body.feeds a { cursor: pointer; text-decoration: none; }
 .loadbar.bad .spin { display: none; }
 @keyframes prspin { to { transform: rotate(360deg); } }
 
-#feedDlg { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; width: min(720px, 90vw); }
-#feedDlg h3 { margin: 0 0 4px; color: var(--head); }
-#feedDlg textarea { width: 100%; font: 12px/1.5 ui-monospace, monospace; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 8px; }
+dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; width: min(720px, 90vw); }
+dialog h3 { margin: 0 0 4px; color: var(--head); }
+dialog textarea { width: 100%; font: 12px/1.5 ui-monospace, monospace; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 8px; }
 .dlgbtns { text-align: right; margin-top: 10px; }
 .dlgbtns button { background: var(--btn); color: var(--text); border: 1px solid var(--btn-line); border-radius: 4px; padding: 5px 14px; cursor: pointer; }
 
@@ -62,3 +63,38 @@ body.feeds a { cursor: pointer; text-decoration: none; }
 #mem .mrow { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; }
 #mem .mrow b { font-weight: 500; color: var(--text); white-space: nowrap; }
 #mem .mtip { margin-top: 6px; font-size: 11px; line-height: 1.4; }
+
+#colbar2 { display: flex; gap: 10px; align-items: center; padding: 6px 14px 8px; border-bottom: 1px solid var(--line); font-size: 13px; }
+#search { flex: 1; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px; font: inherit; }
+#sort { white-space: nowrap; color: var(--muted); }
+.fsep { height: 1px; background: var(--line); margin: 6px 16px; }
+.feed.special .nm { color: var(--text2); }
+.it { position: relative; }
+.it .acts { position: absolute; right: 10px; bottom: 8px; display: none; gap: 4px; }
+.it:hover .acts { display: flex; }
+.it .acts a { background: var(--btn); border: 1px solid var(--btn-line); border-radius: 4px; padding: 0 6px; font-size: 13px; color: var(--muted); }
+.it .acts a:hover { color: var(--text); }
+.it.star .acts .st, .it.star .ti::before { color: #e8a317; }
+.it.star .ti::before { content: '★ '; }
+.empty { padding: 14px; }
+#actions { display: flex; gap: 6px; align-items: center; padding: 6px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+#actions[hidden] { display: none; }
+#actions .gap, .dlgbtns .gap { flex: 1; }
+#actions button, dialog button { background: var(--btn); color: var(--text); border: 1px solid var(--btn-line); border-radius: 4px; padding: 3px 10px; font: 13px system-ui, sans-serif; cursor: pointer; }
+#actions button:hover, dialog button:hover { background: var(--btn-hover); }
+#aStar.on { color: #e8a317; }
+#flash { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--head); color: var(--bg); padding: 8px 16px; border-radius: 6px; font-size: 13px; box-shadow: 0 4px 16px #0005; z-index: 5; }
+#flash[hidden] { display: none; }
+#flash a { color: var(--bg); text-decoration: underline; font-weight: 600; margin-left: 4px; }
+#mem[hidden] { display: none; }
+#mem .mhead { display: flex; }
+#mem .mhead .mx { margin-left: auto; color: var(--muted); font-weight: 400; }
+.dlgbtns { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+dialog fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 10px 0; padding: 8px 12px 10px; }
+dialog legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
+dialog label { display: block; margin: 6px 0; font-size: 14px; }
+dialog input[type=number] { width: 64px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px; font: inherit; }
+dialog .small { font-size: 12px; margin: 4px 0 0; }
+dialog::backdrop { background: #0006; }
+.keytab td { padding: 3px 12px 3px 0; font-size: 14px; }
+.keytab b, .keys b { display: inline-block; min-width: 18px; text-align: center; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; color: var(--text); font-weight: 600; }

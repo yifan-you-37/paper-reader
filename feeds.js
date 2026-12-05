@@ -1,5 +1,5 @@
 // Paper Feeds: an Inoreader-style column view of journal feeds. Clicking an article shows the feed's own
-// abstract and figures at once, while a hidden tab reads the publisher's page; the full reader then takes over.
+// abstract and figures at once, while the publisher's page is read out of sight; the full reader then takes over.
 (() => {
   const $ = (t, cls, txt) => { const e = document.createElement(t); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const byId = id => document.getElementById(id);
@@ -7,14 +7,25 @@
 
   // No built-in feeds: the addresses carry a private token, and this code is public. They are kept in chrome.storage.local.
   const DEFAULT_FEEDS = [];
-  const KEEP_LOADED = 3;        // articles kept fully loaded (videos and all); older ones are unloaded
-  const PREFETCH = 2;           // articles read ahead in the background
-  const KEEP_SNAPSHOTS = 40;    // article details kept in session storage
-  const REFRESH_MIN = 15;
-  const KEEP_UNREAD = 300;      // unread articles kept per feed after they leave the feed
-  const KEEP_DAYS = 90;
+  // Settings of this page (⚙ in the left column), kept in chrome.storage.local
+  const OPTS = {
+    keepLoaded: 3,     // articles kept fully loaded (videos and all); older ones are unloaded
+    prefetch: 2,       // articles read ahead in the background
+    parallel: 2,       // publisher pages read at the same time
+    snapshots: 40,     // article details kept for instant reopening
+    keepUnread: 300,   // unread articles kept per feed after they leave the feed …
+    keepDays: 90,      // … for this many days
+    refreshMin: 15,
+    autoRead: true,    // opening an article marks it read
+    showMemory: true,
+    sort: 'new',
+    unreadOnly: false,
+  };
+  const O = Object.assign({}, OPTS);
+  const LIMITS = { keepLoaded: [1, 10], prefetch: [0, 6], parallel: [1, 4], snapshots: [10, 200], keepUnread: [0, 2000], keepDays: [1, 365], refreshMin: [5, 240] };
 
-  let feedUrls = [], feeds = {}, readIds = {}, current = 'all', list = [], selId = null, unreadOnly = false;
+  let feedUrls = [], feeds = {}, current = 'all', list = [], selId = null, query = '';
+  let readIds = {}, archived = {}, starred = {};      // id → time; archived/starred also keep a copy of the article
   const keyOf = id => { let h = 5381; for (let i = 0; i < id.length; i++) h = (h * 33 ^ id.charCodeAt(i)) >>> 0; return 'f' + h.toString(36) + id.length.toString(36); };
 
   // ---------- feeds ----------
@@ -53,6 +64,7 @@
     return link;
   }
   async function refresh() {
+    if (!feedUrls.length) return;
     byId('status').textContent = 'Refreshing…';
     let bad = 0;
     await Promise.all(feedUrls.map(async url => {
@@ -61,14 +73,14 @@
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const f = parseFeed(await r.text(), url);
         f.fetched = Date.now();
-        // A feed only lists its newest articles. Unread ones that drop off are kept (up to KEEP_UNREAD
-        // per feed, for KEEP_DAYS); read ones go once they leave the feed.
+        // A feed only lists its newest articles. Unread ones that drop off are kept (up to keepUnread per feed,
+        // for keepDays); read and archived ones go once they leave the feed (starred and archived keep their own copy).
         const now = Date.now(), old = (feeds[url] && feeds[url].items) || [], seen = {};
         for (const it of old) seen[it.id] = it.seen || now;
         for (const it of f.items) it.seen = seen[it.id] || now;
         const fresh = new Set(f.items.map(x => x.id));
-        const kept = old.filter(it => !fresh.has(it.id) && !isRead(it.id) && now - (it.seen || now) < KEEP_DAYS * 864e5)
-          .sort((a, b) => b.date - a.date).slice(0, KEEP_UNREAD);
+        const kept = old.filter(it => !fresh.has(it.id) && !isRead(it.id) && !archived[it.id] && now - (it.seen || now) < O.keepDays * 864e5)
+          .sort((a, b) => b.date - a.date).slice(0, O.keepUnread);
         f.items = f.items.concat(kept);
         feeds[url] = f;
         await L.set({ ['feed:' + url]: f });
@@ -81,69 +93,129 @@
     renderFeeds(); renderList(true);
   }
 
-  // ---------- read state ----------
+  // ---------- read / star / archive ----------
   const isRead = id => !!readIds[id];
+  const copyOf = it => ({ id: it.id, feed: it.feed, title: it.title, link: it.link, html: it.html, date: it.date, authors: it.authors, thumb: it.thumb, pub: it.pub });
   let saveT = null;
-  function setRead(id, v) {
-    if (v) readIds[id] = Date.now(); else delete readIds[id];
-    const el = byId('ilist').querySelector('.it[data-k="' + keyOf(id) + '"]');
-    if (el) el.classList.toggle('read', v);
-    renderFeeds();
+  function save() {
     clearTimeout(saveT);
     saveT = setTimeout(() => {
       const cutoff = Date.now() - 180 * 864e5;               // forget read marks after half a year
       for (const k in readIds) if (readIds[k] < cutoff) delete readIds[k];
-      L.set({ readIds });
-    }, 400);
+      L.set({ readIds, archived, starred });
+    }, 300);
+  }
+  function rowOf(id) { return byId('ilist').querySelector('.it[data-k="' + keyOf(id) + '"]'); }
+  function setRead(id, v) {
+    if (v) readIds[id] = Date.now(); else delete readIds[id];
+    const el = rowOf(id); if (el) el.classList.toggle('read', v);
+    if (id === selId) paintActions();
+    renderFeeds(); save();
+  }
+  function setStar(it, v) {
+    if (v) starred[it.id] = { t: Date.now(), item: copyOf(it) }; else delete starred[it.id];
+    const el = rowOf(it.id); if (el) el.classList.toggle('star', v);
+    if (it.id === selId) paintActions();
+    if (current === 'starred' && !v) renderList(true);
+    renderFeeds(); save();
+  }
+  function setArchived(it, v) {
+    const i = list.findIndex(x => x.id === it.id);
+    if (v) { archived[it.id] = { t: Date.now(), item: copyOf(it) }; readIds[it.id] = readIds[it.id] || Date.now(); }
+    else delete archived[it.id];
+    save();
+    // it leaves the list it is in (archive view for unarchive, other views for archive); move on to the next one
+    const wasSel = it.id === selId;
+    renderFeeds(); renderList(true);
+    if (wasSel) {
+      const next = list[i] || list[i - 1];
+      if (next) open(next); else { selId = null; showEmpty(); }
+    }
+    flash(v ? 'Archived. ' : 'Moved back to the feed. ', () => setArchived(it, !v));
+  }
+  let flashT = null;
+  function flash(msg, undo) {
+    const f = byId('flash'); f.textContent = msg;
+    if (undo) { const u = $('a', '', 'Undo'); u.onclick = () => { f.hidden = true; undo(); }; f.append(u); }
+    f.hidden = false; clearTimeout(flashT); flashT = setTimeout(() => f.hidden = true, 5000);
   }
 
   // ---------- left column ----------
   const shortName = url => (feeds[url] && feeds[url].title) || url.split('/').pop().replace(/\.xml$/, '');
+  const feedItems = url => ((feeds[url] || {}).items || []).filter(x => !archived[x.id]);
   function renderFeeds() {
     const fl = byId('flist'); fl.textContent = '';
-    const row = (id, name, n, err) => {
-      const r = $('div', 'feed' + (current === id ? ' sel' : '') + (err ? ' err' : ''));
+    const row = (id, name, n, err, cls) => {
+      const r = $('div', 'feed' + (current === id ? ' sel' : '') + (err ? ' err' : '') + (cls ? ' ' + cls : ''));
       r.append($('span', 'nm', name), $('span', 'ct', err ? '!' : n ? String(n) : ''));
       if (err) r.title = 'Could not load: ' + err;
       r.onclick = () => { current = id; renderFeeds(); renderList(); };
       fl.append(r);
     };
-    const unread = url => ((feeds[url] || {}).items || []).filter(x => !isRead(x.id)).length;
-    row('all', 'All articles', feedUrls.reduce((a, u) => a + unread(u), 0));
+    const unread = url => feedItems(url).filter(x => !isRead(x.id)).length;
+    const total = feedUrls.reduce((a, u) => a + unread(u), 0);
+    row('all', 'All articles', total);
+    row('starred', '★ Starred', Object.keys(starred).length, '', 'special');
+    row('archive', 'Archive', Object.keys(archived).length, '', 'special');
+    fl.append($('div', 'fsep'));
     for (const u of feedUrls) row(u, shortName(u), unread(u), (feeds[u] || {}).error);
+    document.title = (total ? '(' + total + ') ' : '') + 'Paper Feeds';
   }
 
   // ---------- middle column ----------
   function itemsNow() {
-    const src = current === 'all' ? feedUrls : [current];
-    const seen = new Set(), out = [];
-    for (const u of src) for (const it of ((feeds[u] || {}).items || [])) if (!seen.has(it.id)) { seen.add(it.id); out.push(it); }
-    return out.sort((a, b) => b.date - a.date);
+    let out;
+    if (current === 'starred') out = Object.values(starred).map(x => latest(x.item));
+    else if (current === 'archive') out = Object.values(archived).sort((a, b) => b.t - a.t).map(x => latest(x.item));
+    else {
+      const seen = new Set(); out = [];
+      for (const u of (current === 'all' ? feedUrls : [current])) for (const it of feedItems(u)) if (!seen.has(it.id)) { seen.add(it.id); out.push(it); }
+    }
+    if (query) {
+      const q = query.toLowerCase().split(/\s+/).filter(Boolean);
+      out = out.filter(it => { const t = (it.title + ' ' + it.authors + ' ' + plainCached(it)).toLowerCase(); return q.every(w => t.includes(w)); });
+    }
+    if (current !== 'archive') out.sort((a, b) => O.sort === 'old' ? a.date - b.date : b.date - a.date);
+    return out;
   }
+  // the feed's current copy of an article when it still has one, else the saved copy
+  function latest(copy) { for (const u of feedUrls) { const f = ((feeds[u] || {}).items || []).find(x => x.id === copy.id); if (f) return f; } return copy; }
+  const plainMemo = new Map();
+  function plainCached(it) { let p = plainMemo.get(it.id); if (p == null) { p = plain(it.html); plainMemo.set(it.id, p); } return p; }
   function renderList(keepRead) {
-    byId('coltitle').textContent = current === 'all' ? 'All articles' : shortName(current);
+    byId('coltitle').textContent = current === 'all' ? 'All articles' : current === 'starred' ? 'Starred' : current === 'archive' ? 'Archive' : shortName(current);
+    byId('markAll').hidden = current === 'archive';
     const all = itemsNow();
     // "Unread only" keeps what was on screen when refreshing, so an article you just read doesn't vanish
     const onScreen = keepRead ? new Set(list.map(x => x.id)) : new Set();
-    list = unreadOnly ? all.filter(x => !isRead(x.id) || x.id === selId || onScreen.has(x.id)) : all;
+    const filt = O.unreadOnly && current !== 'archive' && current !== 'starred';
+    list = filt ? all.filter(x => !isRead(x.id) || x.id === selId || onScreen.has(x.id)) : all;
     const box = byId('ilist'), top = box.scrollTop; box.textContent = '';
-    if (!list.length) box.append($('p', 'muted', unreadOnly ? '  Nothing unread here.' : '  No articles yet.'));
+    if (!list.length) box.append($('p', 'muted empty',
+      query ? 'Nothing matches “' + query + '”.' : current === 'archive' ? 'Nothing archived. Archive an article (e) to hide it from your feeds; it stays here.' :
+      current === 'starred' ? 'Nothing starred. Star an article (s) to keep it here.' : filt ? 'Nothing unread here.' : 'No articles yet.'));
     for (const it of list) {
-      const r = $('div', 'it' + (isRead(it.id) ? ' read' : '') + (it.id === selId ? ' sel' : ''));
+      const r = $('div', 'it' + (isRead(it.id) ? ' read' : '') + (it.id === selId ? ' sel' : '') + (starred[it.id] ? ' star' : ''));
       r.dataset.k = keyOf(it.id);
-      const dot = $('div', 'dot'); dot.append($('i')); dot.title = 'Mark read / unread';
+      const dot = $('div', 'dot'); dot.append($('i')); dot.title = 'Mark read / unread (m)';
       dot.onclick = ev => { ev.stopPropagation(); setRead(it.id, !isRead(it.id)); };
       const bd = $('div', 'bd');
       const date = it.date ? new Date(it.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
-      bd.append($('div', 'ti', it.title), $('div', 'mt', [current === 'all' ? shortName(it.feed) : '', date, it.authors].filter(Boolean).join(' · ')));
+      bd.append($('div', 'ti', it.title), $('div', 'mt', [current === 'all' || current === 'starred' || current === 'archive' ? shortName(it.feed) : '', date, it.authors].filter(Boolean).join(' · ')));
       if (readyKeys.has(r.dataset.k)) bd.querySelector('.mt').append($('span', 'ld', ' · ready'));
-      const sn = plain(it.html).slice(0, 220); if (sn) bd.append($('div', 'sn', sn));
+      const sn = plainCached(it).slice(0, 220); if (sn) bd.append($('div', 'sn', sn));
+      const acts = $('div', 'acts');
+      const st = $('a', 'st', '★'); st.title = 'Star (s)'; st.onclick = ev => { ev.stopPropagation(); setStar(it, !starred[it.id]); };
+      const ar = $('a', 'ar', archived[it.id] ? '↩' : '⤓'); ar.title = archived[it.id] ? 'Move back to the feed (e)' : 'Archive: hide from the feed (e)';
+      ar.onclick = ev => { ev.stopPropagation(); setArchived(it, !archived[it.id]); };
+      acts.append(st, ar);
       r.append(dot, bd);
       if (it.thumb) { const im = $('img'); im.loading = 'lazy'; im.src = it.thumb; im.alt = ''; im.onerror = () => im.remove(); r.append(im); }
+      r.append(acts);
       r.onclick = () => open(it);
       box.append(r);
     }
-    if (keepRead) box.scrollTop = top; else box.scrollTop = 0;
+    box.scrollTop = keepRead ? top : 0;
   }
   function plain(html) {
     const d = new DOMParser().parseFromString(html || '', 'text/html');
@@ -202,10 +274,10 @@
     let idx = (await S.get('fidx')).fidx || [];
     idx = idx.filter(k => k !== key); idx.push(key);
     const keep = new Set(slots.map(s => s.key));
-    const drop = idx.slice(0, Math.max(0, idx.length - KEEP_SNAPSHOTS)).filter(k => !keep.has(k));
+    const drop = idx.slice(0, Math.max(0, idx.length - O.snapshots)).filter(k => !keep.has(k));
     idx = idx.filter(k => !drop.includes(k));
     await S.set({ fidx: idx });
-    if (drop.length) S.remove(drop);
+    if (drop.length) { S.remove(drop); drop.forEach(k => readyKeys.delete(k)); }
     const cur = (await S.get(key))[key];
     if (cur && !cur.pending && !cur.error) return cur;
     if (cur && cur.pending && !front) return null;           // already on its way
@@ -217,7 +289,7 @@
   // ---------- reading publisher pages, out of sight ----------
   // First try: the publisher's page in an invisible frame inside this page. If that doesn't give the article
   // (bot checks, pages that refuse frames), the background script opens it in a collapsed tab group instead.
-  const LOAD_MAX = 2, jobs = [], running = new Set(), frameInfo = {};
+  const jobs = [], running = new Set(), frameInfo = {};
   chrome.runtime.onMessage.addListener((m, sender) => {      // the invisible frames report in (framefetch.js)
     if (m && m.type === 'pr-frame' && sender.tab && myTab && sender.tab.id === myTab.id)
       frameInfo[m.name] = Object.assign(m, { frameId: sender.frameId });
@@ -232,7 +304,7 @@
     pump();
   }
   function pump() {
-    while (running.size < LOAD_MAX && jobs.length) {
+    while (running.size < O.parallel && jobs.length) {
       const job = jobs.shift();
       running.add(job.key);
       readInFrame(job).finally(() => { running.delete(job.key); pump(); });
@@ -334,23 +406,30 @@
     }
   });
 
+  // ---------- opening an article ----------
+  function showEmpty() {
+    for (const s of slots) if (!s.el.hidden) { s.el.hidden = true; if (s.frame) s.frame.contentWindow.postMessage('pr-pause', location.origin); }
+    byId('empty').hidden = false; byId('actions').hidden = true;
+  }
   async function open(it) {
     selId = it.id;
     byId('ilist').querySelectorAll('.it.sel').forEach(x => x.classList.remove('sel'));
-    const row = byId('ilist').querySelector('.it[data-k="' + keyOf(it.id) + '"]');
+    const row = rowOf(it.id);
     if (row) { row.classList.add('sel'); row.scrollIntoView({ block: 'nearest' }); }
-    if (!isRead(it.id)) setRead(it.id, true);
+    if (O.autoRead && !isRead(it.id)) setRead(it.id, true);
     byId('empty').hidden = true;
+    paintActions();
 
-    for (const s of slots) if (!s.el.hidden) { s.el.hidden = true; if (s.frame) s.frame.contentWindow.postMessage('pr-pause', location.origin); }
+    for (const s of slots) if (!s.el.hidden && s.id !== it.id) { s.el.hidden = true; if (s.frame) s.frame.contentWindow.postMessage('pr-pause', location.origin); }
     let slot = slots.find(s => s.id === it.id);
     if (slot) {
       slots.splice(slots.indexOf(slot), 1); slots.push(slot);
       slot.el.hidden = false;
-      if (slot.data) chrome.runtime.sendMessage({ type: 'feed-embeds', url: slot.data.url });
+      const v = (await S.get(slot.key))[slot.key];
+      if (v && v.url) chrome.runtime.sendMessage({ type: 'feed-embeds', url: v.url });
     } else {
       slot = { id: it.id, key: keyOf(it.id), item: it, el: $('div', 'slot') };
-      byId('pane').append(slot.el); slots.push(slot);
+      byId('slots').append(slot.el); slots.push(slot);
       const ready = await load(it, true);
       if (ready) showFull(slot, ready);
       else {
@@ -358,22 +437,56 @@
         const v = (await S.get(slot.key))[slot.key];             // it may have finished meanwhile
         if (v && !v.pending && !v.error) showFull(slot, v);
       }
-      while (slots.length > KEEP_LOADED) {                       // unload the oldest: its videos stop and memory is freed
-        const old = slots.shift();
-        if (old.frame) old.frame.src = 'about:blank';
-        old.el.remove();
-      }
+      trimSlots();
     }
     // read ahead
     const i = list.findIndex(x => x.id === it.id);
     let n = 0;
     for (const nx of list.slice(i + 1)) {
-      if (n >= PREFETCH) break;
-      if (isRead(nx.id) && unreadOnly) continue;
+      if (n >= O.prefetch) break;
       n++;
       load(nx, false);
     }
   }
+  function trimSlots() {
+    while (slots.length > O.keepLoaded) {                         // unload the oldest: its videos stop and memory is freed
+      const old = slots.shift();
+      if (old.frame) old.frame.src = 'about:blank';
+      old.el.remove();
+    }
+  }
+  const selItem = () => list.find(x => x.id === selId) || (selId && (starred[selId] || archived[selId] || {}).item) || null;
+
+  // ---------- actions above the reader ----------
+  function paintActions() {
+    const it = selItem(), bar = byId('actions');
+    bar.hidden = !it; if (!it) return;
+    byId('aRead').textContent = isRead(it.id) ? 'Mark unread' : 'Mark read';
+    byId('aStar').textContent = starred[it.id] ? '★ Starred' : '☆ Star';
+    byId('aStar').classList.toggle('on', !!starred[it.id]);
+    byId('aArch').textContent = archived[it.id] ? '↩ Unarchive' : '⤓ Archive';
+  }
+  byId('aRead').onclick = () => { const it = selItem(); if (it) setRead(it.id, !isRead(it.id)); };
+  byId('aStar').onclick = () => { const it = selItem(); if (it) setStar(it, !starred[it.id]); };
+  byId('aArch').onclick = () => { const it = selItem(); if (it) setArchived(it, !archived[it.id]); };
+  byId('aPub').onclick = () => { const it = selItem(); if (it) chrome.tabs.create({ url: it.pub }); };
+  byId('aTab').onclick = () => openReaderTab();
+  byId('aCopy').onclick = () => {
+    const it = selItem(); if (!it) return;
+    const doi = /doi\.org\/(10\.[^\s?#]+)/.exec(it.pub);
+    navigator.clipboard.writeText(doi ? 'https://doi.org/' + decodeURIComponent(doi[1]) : it.pub).then(() => flash('Link copied.'));
+  };
+  async function openReaderTab() {
+    const it = selItem(); if (!it) return;
+    const k = keyOf(it.id), v = (await S.get(k))[k];
+    if (v && !v.pending && !v.error) {                            // a copy of the details, so the tab has its own
+      const nk = 'a' + Date.now() + '-feed';
+      await S.set({ [nk]: v });
+      chrome.tabs.create({ url: chrome.runtime.getURL('viewer.html?k=' + nk) });
+    } else chrome.tabs.create({ url: it.pub });
+  }
+
+  // ---------- keys ----------
   function step(d) {
     if (!list.length) return;
     let i = list.findIndex(x => x.id === selId);
@@ -381,37 +494,84 @@
     open(list[i]);
   }
   function key(k, shift) {
-    const it = list.find(x => x.id === selId);
+    const it = selItem();
     if (k === 'j' || k === 'n') step(1);
     else if (k === 'k' || k === 'p') step(-1);
     else if (k === 'm' && it) setRead(it.id, !isRead(it.id));
+    else if (k === 's' && it) setStar(it, !starred[it.id]);
+    else if (k === 'e' && it) setArchived(it, !archived[it.id]);
     else if (k === 'o' && it) chrome.tabs.create({ url: it.pub, active: !shift });
+    else if (k === 'v' && it) openReaderTab();
     else if (k === 'r') refresh();
+    else if (k === '/') { byId('search').focus(); byId('search').select(); }
+    else if (k === '?') byId('helpDlg').showModal();
   }
+  const KEYS = /^[jkmnpsevor\/?]$/;
   addEventListener('keydown', e => {
-    if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || byId('feedDlg').open) return;
-    if (/^[jkmnpro]$/.test(e.key)) { e.preventDefault(); key(e.key, e.shiftKey); }
+    if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || document.querySelector('dialog[open]')) return;
+    if (KEYS.test(e.key)) { e.preventDefault(); key(e.key, e.shiftKey); }
   });
-  addEventListener('message', e => { if (e.origin === location.origin && e.data && e.data.prKey) key(e.data.prKey, e.data.shift); });
+  addEventListener('message', e => { if (e.origin === location.origin && e.data && e.data.prKey && KEYS.test(e.data.prKey)) key(e.data.prKey, e.data.shift); });
 
   // ---------- toolbar ----------
   byId('refresh').onclick = refresh;
-  byId('unreadOnly').onchange = e => { unreadOnly = e.target.checked; L.set({ feedUnreadOnly: unreadOnly }); renderList(); };
-  byId('markAll').onclick = () => { for (const it of list) if (!isRead(it.id)) readIds[it.id] = Date.now(); L.set({ readIds }); renderFeeds(); renderList(true); };
-  byId('openSettings').onclick = () => chrome.runtime.openOptionsPage();
+  byId('unreadOnly').onchange = e => { O.unreadOnly = e.target.checked; saveOpts(); renderList(); };
+  byId('sort').onclick = () => { O.sort = O.sort === 'new' ? 'old' : 'new'; saveOpts(); paintSort(); renderList(); };
+  const paintSort = () => { byId('sort').textContent = O.sort === 'new' ? 'Newest ↓' : 'Oldest ↓'; };
+  let qT = null;
+  byId('search').oninput = e => { clearTimeout(qT); qT = setTimeout(() => { query = e.target.value.trim(); renderList(); }, 150); };
+  byId('search').onkeydown = e => { if (e.key === 'Escape') { e.target.value = ''; query = ''; renderList(); e.target.blur(); } };
+  byId('markAll').onclick = () => {
+    const ids = list.filter(it => !isRead(it.id)).map(it => it.id);
+    if (!ids.length) return;
+    const t = Date.now(); for (const id of ids) readIds[id] = t;
+    save(); renderFeeds(); renderList(true);
+    flash(ids.length + ' marked read. ', () => { for (const id of ids) delete readIds[id]; save(); renderFeeds(); renderList(true); });
+  };
+  byId('openSettings').onclick = () => openSettings();
   byId('editFeeds').onclick = () => { byId('feedText').value = feedUrls.join('\n'); byId('feedDlg').showModal(); };
+  byId('helpBtn').onclick = () => byId('helpDlg').showModal();
   byId('feedDlg').addEventListener('close', async () => {
     if (byId('feedDlg').returnValue !== 'save') return;
     feedUrls = byId('feedText').value.split(/\s+/).map(s => s.trim()).filter(s => /^https?:\/\//.test(s));
     await L.set({ feedUrls });
-    if (current !== 'all' && !feedUrls.includes(current)) current = 'all';
+    if (!['all', 'starred', 'archive'].includes(current) && !feedUrls.includes(current)) current = 'all';
     renderFeeds(); refresh();
   });
+
+  // ---------- settings of this page ----------
+  const saveOpts = () => L.set({ feedOpts: O });
+  function openSettings() {
+    const f = byId('optForm');
+    for (const k in LIMITS) { const i = f.elements[k]; i.min = LIMITS[k][0]; i.max = LIMITS[k][1]; i.value = O[k]; }
+    f.elements.autoRead.checked = O.autoRead; f.elements.showMemory.checked = O.showMemory;
+    byId('optDlg').showModal();
+  }
+  byId('optDlg').addEventListener('close', () => {
+    if (byId('optDlg').returnValue !== 'save') return;
+    const f = byId('optForm');
+    for (const k in LIMITS) { const v = Math.round(+f.elements[k].value); if (!isNaN(v)) O[k] = Math.max(LIMITS[k][0], Math.min(LIMITS[k][1], v)); }
+    O.autoRead = f.elements.autoRead.checked; O.showMemory = f.elements.showMemory.checked;
+    saveOpts(); applyOpts(); trimSlots(); pump();
+  });
+  byId('optDefaults').onclick = () => {
+    const f = byId('optForm');
+    for (const k in LIMITS) f.elements[k].value = OPTS[k];
+    f.elements.autoRead.checked = OPTS.autoRead; f.elements.showMemory.checked = OPTS.showMemory;
+  };
+  byId('chromeSettings').onclick = () => chrome.runtime.openOptionsPage();
+  let refreshTimer = null;
+  function applyOpts() {
+    byId('mem').hidden = !O.showMemory;
+    byId('unreadOnly').checked = O.unreadOnly; paintSort();
+    clearInterval(refreshTimer); refreshTimer = setInterval(refresh, O.refreshMin * 60000);
+    memory();
+  }
 
   // ---------- memory panel ----------
   const MBs = n => n < 1048576 ? Math.round(n / 1024) + ' KB' : n >= 1048576 * 1024 ? (n / 1073741824).toFixed(1) + ' GB' : (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
   async function memory() {
-    const box = byId('mem'); if (!box) return;
+    const box = byId('mem'); if (!box || !O.showMemory) return;
     let files = 0, videos = 0;
     for (const s of slots) {
       try { const m = s.frame && s.frame.contentWindow.prMemory && s.frame.contentWindow.prMemory(); if (m) { files += m.files; videos += m.videos; } } catch (e) { }
@@ -421,34 +581,35 @@
     const bg = await chrome.runtime.sendMessage({ type: 'loader-status' }).catch(() => null);
     const nArt = feedUrls.reduce((a, u) => a + (((feeds[u] || {}).items) || []).length, 0);
     box.textContent = '';
-    const row = (k, v, tip) => { const r = $('div', 'mrow'); r.append($('span', '', k), $('b', '', v)); if (tip) r.title = tip; box.append(r); };
-    box.append($('div', 'mhead', 'Memory'));
-    row('Articles open', slots.length + ' of ' + KEEP_LOADED + ' · ' + videos + ' video' + (videos === 1 ? '' : 's'), 'Only the last ' + KEEP_LOADED + ' articles you opened stay loaded');
+    const row = (k, v, tip) => { const r = $('div', 'mrow'); r.append($('span', '', k), $('b', '', v)); if (tip) r.title = tip; box.append(r); return r; };
+    const head = $('div', 'mhead', 'Memory');
+    const x = $('a', 'mx', '×'); x.title = 'Hide (turn it back on in ⚙ Settings)'; x.onclick = () => { O.showMemory = false; saveOpts(); applyOpts(); };
+    head.append(x); box.append(head);
+    row('Articles open', slots.length + ' of ' + O.keepLoaded + ' · ' + videos + ' video' + (videos === 1 ? '' : 's'), 'Only the last ' + O.keepLoaded + ' articles you opened stay loaded (⚙ Settings)');
     row('Files in memory', MBs(files), 'Videos unpacked from zips, PDFs and figures the open articles are holding');
     if (heap) row('Page scripts', MBs(heap), 'JavaScript memory of this page (Chrome\'s rounded figure)');
-    row('Saved', MBs(loc + ses), 'Feeds (' + nArt + ' articles) and read marks: ' + MBs(loc) + '; article details: ' + MBs(ses));
+    row('Saved', MBs(loc + ses), 'Feeds (' + nArt + ' articles), stars, archive and read marks: ' + MBs(loc) + '; article details: ' + MBs(ses));
     const nbg = (bg ? bg.running + bg.queued : 0) + running.size + jobs.length;
     if (nbg) row('Reading in background', String(nbg));
     const fb = (await L.get({ frameBlocked: {} })).frameBlocked, nfb = Object.values(fb).filter(t => Date.now() - t < BLOCK_DAYS * 864e5).length;
     if (nfb) {
-      const r = $('div', 'mrow'); r.title = 'These publishers refused the invisible frame, so their articles open in a background tab straight away: ' + Object.keys(fb).join(', ');
-      const fg = $('a', '', 'forget'); fg.onclick = () => L.set({ frameBlocked: {} }).then(memory);
-      r.append($('span', '', 'Publishers read in a tab'), $('b', '', nfb + ' ')); r.lastChild.append(fg); box.append(r);
+      const r = row('Publishers read in a tab', nfb + ' ', 'These publishers refused the invisible frame, so their articles open in a background tab straight away: ' + Object.keys(fb).join(', '));
+      const fg = $('a', '', 'forget'); fg.onclick = () => L.set({ frameBlocked: {} }).then(memory); r.lastChild.append(fg);
     }
-    const tip = $('div', 'mtip', 'Streaming videos and the page itself aren\'t counted. Chrome\'s Task Manager (Window ▸ Task Manager) shows the full figure.');
-    box.append(tip);
+    box.append($('div', 'mtip', 'Streaming videos and the page itself aren\'t counted. Chrome\'s Task Manager (Window ▸ Task Manager) shows the full figure.'));
   }
   setInterval(memory, 3000);
 
   // ---------- start ----------
   (async () => {
-    const st = await L.get({ feedUrls: DEFAULT_FEEDS, readIds: {}, feedUnreadOnly: false });
-    feedUrls = st.feedUrls; readIds = st.readIds; unreadOnly = st.feedUnreadOnly;
-    byId('unreadOnly').checked = unreadOnly;
+    const st = await L.get({ feedUrls: DEFAULT_FEEDS, readIds: {}, archived: {}, starred: {}, feedOpts: {}, feedUnreadOnly: null });
+    feedUrls = st.feedUrls; readIds = st.readIds; archived = st.archived; starred = st.starred;
+    Object.assign(O, st.feedOpts);
+    if (st.feedUnreadOnly != null && st.feedOpts.unreadOnly == null) O.unreadOnly = st.feedUnreadOnly;   // older setting
     const cached = await L.get(feedUrls.map(u => 'feed:' + u));
     for (const u of feedUrls) if (cached['feed:' + u]) feeds[u] = cached['feed:' + u];
-    renderFeeds(); renderList(); memory();
-    setInterval(() => { if (feedUrls.length) refresh(); }, REFRESH_MIN * 60000);
+    applyOpts();
+    renderFeeds(); renderList();
     if (!feedUrls.length) { byId('feedText').value = ''; byId('feedDlg').showModal(); return; }   // first visit: ask for the feeds
     await refresh();
   })();

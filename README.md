@@ -40,9 +40,10 @@ The first time, paste your feed addresses (one per line); they stay in your brow
 - Only the last 3 articles you opened stay loaded. Older ones are unloaded, so their videos stop using memory.
 - A feed only lists its newest articles. Unread articles that drop off it are kept (up to 300 per feed, for 90 days); read ones go once they leave the feed.
 - The **Memory** box shows how many articles are loaded, the files they hold in memory, and the space used for saved data.
-- Read/unread marks are kept in the extension (not synced with Inoreader). **Edit feeds** changes the feed list.
-- Keys: **j / k** next / previous, **m** read / unread, **o** publisher's page in a new tab, **r** refresh.
-
+- **Mark unread** (m), **Star** (s) and **Archive** (e) sit above the reader and on each article when you hover it. Archive hides an article from your feeds and moves on to the next one; it stays in **Archive**, where you can move it back. Starred and archived articles are kept even after they leave the feed. Archiving and "All read" can be undone from the message that pops up.
+- Search (/) filters titles, authors and abstracts; sort newest or oldest first; **Reader in tab** (v) opens the reader in its own tab; **Copy link** copies the DOI link.
+- **⚙ Settings** in the left column: how many articles stay loaded, how many are read ahead, how many publisher pages are read at once, how many articles' details are remembered, how long unread articles are kept after they leave a feed, the refresh interval, marking read on open, and showing the Memory box (or hide it with its ×).
+- Read/unread marks are kept in the extension (not synced with Inoreader). **Edit feeds** changes the feed list. Press **?** for all keyboard shortcuts.
 ## Publishers it has been written against
 
 | Publisher | Notes |

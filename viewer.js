@@ -15,7 +15,7 @@
     });
     addEventListener('keydown', e => {                   // feed shortcuts still work while this pane has focus
       if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '')) return;
-      if (/^[jkmnpro]$/.test(e.key)) { e.preventDefault(); parent.postMessage({ prKey: e.key, shift: e.shiftKey }, location.origin); }
+      if (/^[jkmnpsevor\/?]$/.test(e.key)) { e.preventDefault(); parent.postMessage({ prKey: e.key, shift: e.shiftKey }, location.origin); }
     });
   }
   const store = key ? await chrome.storage.session.get(key) : {};
