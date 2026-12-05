@@ -143,6 +143,59 @@
       people.push(person(name, { aff: [...new Set(aff)], corr, email: em ? em.getAttribute('href').slice(7) : '', orcid: o ? o.href : '' }));
     });
   }
+  if (!people.length && document.querySelector('.author-group [data-xocs-content-type=author]')) {   // ScienceDirect (Elsevier)
+    const affBy = {};                                       // label -> affiliation, from the page's own data
+    for (const sc of document.querySelectorAll('script:not([src])')) {
+      const t = sc.textContent; if (t.indexOf('"#name":"affiliation"') < 0) continue;
+      for (const m of t.matchAll(/"#name":"affiliation","\$":\{[^}]*\},"\$\$":\[(?:\{"#name":"label","_":"([^"]+)"\},)?\{"#name":"textfn"(?:,"\$":\{[^}]*\})?,"_":"((?:[^"\\]|\\.)*)"/g)) {
+        let txt = m[2]; try { txt = JSON.parse('"' + txt + '"'); } catch (e) { }
+        affBy[m[1] || ''] = affIdx(txt);
+      }
+      break;
+    }
+    const seen = new Set();
+    document.querySelectorAll('.author-group [data-xocs-content-type=author]').forEach(b => {
+      const name = clean(((b.querySelector('.given-name') || {}).textContent || '') + ' ' + ((b.querySelector('.surname') || {}).textContent || '')) || clean(b.textContent);
+      if (!name || seen.has(name)) return;
+      seen.add(name);
+      const marks = [...b.querySelectorAll('.author-ref sup, .author-ref')].map(x => clean(x.textContent)).join(',').split(/[,\s]+/).filter(Boolean);
+      let aff = marks.filter(m => affBy[m] >= 0).map(m => affBy[m]);
+      if (!aff.length && affBy[''] >= 0) aff = [affBy['']];
+      const corr = !!b.querySelector('svg[title^="Correspond" i], [class*=orrespond]');
+      people.push(person(name, { aff: [...new Set(aff)], corr, marks: marks.filter(m => !(affBy[m] >= 0)) }));
+    });
+  }
+  if (!people.length && document.querySelector('.publicationContentAuthors a.entryAuthor')) {   // AJPH and other older Atypon sites
+    const seen = new Set();
+    document.querySelectorAll('.publicationContentAuthors a.entryAuthor').forEach(a => {
+      const name = clean(a.textContent);
+      if (!name || seen.has(name)) return;
+      seen.add(name); people.push(person(name));
+    });
+    // "A, B and C are with the …. D is with the …."
+    const box = document.querySelector('#author-affiliation span, #author-affiliation');
+    const txt = box ? clean(box.textContent).replace(/^Author affiliations, information, and correspondence details\s*/i, '') : '';
+    if (txt) {
+      const parts = txt.split(/\s+(?:is|are) (?:all )?with (?:the )?/);
+      for (let i = 0; i < parts.length - 1; i++) {
+        let names = parts[i];
+        if (i > 0) {                                            // this part is "<affiliation>. <next names>"
+          const cut = Math.min(...people.map(p => names.indexOf('. ' + p.name)).filter(x => x >= 0));
+          names = isFinite(cut) ? names.slice(cut + 2) : '';
+        }
+        let aff = parts[i + 1];
+        if (i + 1 < parts.length - 1) { const cut = Math.min(...people.map(p => aff.indexOf('. ' + p.name)).filter(x => x >= 0)); if (isFinite(cut)) aff = aff.slice(0, cut); }
+        const ai = affIdx(aff);
+        people.forEach(p => { if (ai >= 0 && names.includes(p.name) && !p.aff.includes(ai)) p.aff.push(ai); });
+      }
+    }
+    const cor = document.querySelector('contributor-notes corresp, corresp');
+    if (cor) {
+      const t = clean(cor.textContent), em = cor.querySelector('a[href^="mailto:"]');
+      const who = people.find(p => { const last = p.name.split(' ').pop(); return new RegExp('sent to [^,]*\\b' + last.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(t); });
+      if (who) { who.corr = true; if (em) who.email = em.getAttribute('href').slice(7); }
+    }
+  }
   if (!people.length && document.querySelector('dt.author-list__name')) {             // IOPscience
     const seen = new Set();
     document.querySelectorAll('dt.author-list__name').forEach(dt => {
@@ -227,7 +280,7 @@
   // ---------- abstract ----------
   let abstract = [];
   if (ieee && ieee.abstract) abstract = [clean(ieee.abstract.replace(/<[^>]+>/g, ' '))];
-  const absSel = ['.article-section__abstract .article-section__content', 'section#abstract', '#abstract', '#Abs1-content', 'section[id^=abstract]', '.abstractSection', 'div.abstract', 'section.abstract', '[class*=abstract]', '[id*=abstract]'];
+  const absSel = ['#AbstractSection', '.article-section__abstract .article-section__content', 'section#abstract', '#abstract', '#Abs1-content', 'section[id^=abstract]', '.abstractSection', 'div.abstract', 'section.abstract', '[class*=abstract]', '[id*=abstract]'];
   for (const sel of abstract.length ? [] : absSel) {
     const el = [...document.querySelectorAll(sel)].find(x => { const n = clean(x.textContent).length; return n > 150 && n < 8000; });
     if (!el) continue;
@@ -235,7 +288,11 @@
     abstract = paras.length ? [...new Set(paras)].filter(t => !/^export citation|^bibtex|^download (pdf|citation)/i.test(t)) : [textOf(el).replace(/^abstract\s*/i, '')];
     break;
   }
-  if (!abstract.length) { const m = meta('citation_abstract', 'dc.description', 'description', 'og:description'); if (m) abstract = [m]; }
+  if (!abstract.length) {
+    const m = meta('citation_abstract', 'dc.description', 'description', 'og:description');
+    if (m) abstract = /<[a-z][^>]*>/i.test(m) ? [...new DOMParser().parseFromString(m, 'text/html').body.querySelectorAll('p')].map(textOf).filter(Boolean) : [m];
+    if (!abstract.length && m) abstract = [clean(m.replace(/<[^>]+>/g, ' '))];
+  }
 
   // ---------- figures ----------
   const IMGX = /\.(jpe?g|png|gif|webp|tiff?)(?=$|[?&#])/i;
@@ -256,7 +313,7 @@
     const u = dec(h.slice(i, j > 0 ? j : undefined));
     return /^https?:\/\//.test(u) ? u : '';
   };
-  const FIGSEL = 'figure, div.figure, div.figureView, div.html-fig-wrap, div.fig.fig-section';
+  const FIGSEL = 'figure, div.figure, div.figureView, div.html-fig-wrap, div.fig.fig-section, div.figure-table-wrapper';
   document.querySelectorAll(FIGSEL).forEach(f => {
     if (f.parentElement && f.parentElement.closest(FIGSEL)) return;
     if (f.matches('.fig-modal') || f.closest('.fig-modal, .reveal-modal')) return;
@@ -265,10 +322,10 @@
     if (!img) return;
     const a = img.closest('a');
     let src = silverFull(f) || img.getAttribute('data-lg-src') || img.getAttribute('data-large-src') || img.getAttribute('data-large') || img.getAttribute('data-hi-res-src') ||
-      ((f.querySelector('a.fig-dwnld-hi-img[href], a[href*="_hr."]') || {}).href || '') ||
+      ((f.querySelector('a.fig-dwnld-hi-img[href], a[href*="_hr."], a.download-link[href*="_lrg."]') || {}).href || '') ||
       (a && IMGX.test(a.href) ? a.href : '') ||
       bestSrcset(f.querySelector('source[srcset],source[data-srcset]')) || bestSrcset(img) ||
-      img.getAttribute('data-src') || img.getAttribute('src') || '';
+      img.getAttribute('data-src') || img.getAttribute('data-original') || img.getAttribute('src') || '';
     src = abs(src);
     if (!src || src.startsWith('data:')) return;
     src = src.replace(/(media\.springernature\.com)\/(lw|m|w)\d+\//, '$1/full/');
@@ -278,8 +335,9 @@
     parts = parts.filter(p => !parts.some(q => q !== p && q.contains(p)));
     if (!parts.length) { const c = f.querySelector('[class*=caption]'); if (c) parts = [c]; }
     let cap = [...new Set(parts.map(textOf).filter(Boolean))].join(' ');
-    const flab = f.matches('.fig-section') && f.querySelector('.fig-label');       // Silverchair keeps "Figure n" apart from the caption
-    if (flab && cap && !/^fig/i.test(cap)) cap = clean(flab.textContent) + '. ' + cap;
+    const flab = f.querySelector(':scope > .fig-label, :scope > .figure-label');   // Silverchair / JAMA keep "Figure n" apart from the caption
+    if (flab && cap && !/^fig/i.test(cap)) { const l = textOf(flab); cap = l + (/[.:]$/.test(l) ? ' ' : '. ') + cap; }
+    else if (flab && !cap) cap = textOf(flab);
     if (!cap) cap = clean(img.getAttribute('alt'));
     if (!cap && f.closest('[class*=bstract], [id*=bstract]')) cap = 'Graphical abstract';
     figures.push({ src, cap });
@@ -339,7 +397,8 @@
       docs.push({ url: u, name: fileName(u), label: labelFor(a, fileName(u)), kind: 'file', size: sizeFor(a) });
     } else if (DOCX.test(e) && !isMainPdf(u) && (SUPPURL.test(u) || a.closest(SUPPCTX))) {
       seenUrl.add(key);
-      docs.push({ url: u, name: fileName(u), label: labelFor(a, fileName(u)), kind: e, size: sizeFor(a) });
+      const review = a.matches('.tpr__link') || /-rev-\d|peer.?review/i.test(u);
+      docs.push({ url: u, name: fileName(u), label: (review ? 'Peer review: ' : '') + labelFor(a, fileName(u)), kind: e, size: sizeFor(a) });
     }
   });
   document.querySelectorAll('video[src],video source[src]').forEach(v => {
@@ -380,8 +439,14 @@
     const a = document.querySelector('a[href*="/doi/pdf/"], a[href*="/doi/epdf/"], a[href*="/doi/reader/"], a[href*="/stamp/stamp.jsp"], a[data-track-action*="download pdf" i], a.pdf-download, a[title="PDF" i], a[aria-label*="download pdf" i]');
     if (a) pdf = a.href;
   }
+  if (!pdf) {                                                       // ScienceDirect builds its "View PDF" link from page data
+    for (const sc of document.querySelectorAll('script:not([src])')) {
+      const m = sc.textContent.match(/"queryParams":\{"md5":"(\w+)","pid":"([^"]+)"\},"pii":"(\w+)","pdfExtension":"(\/pdfft)"/);
+      if (m) { pdf = location.origin + '/science/article/pii/' + m[3] + m[4] + '?md5=' + m[1] + '&pid=' + m[2]; break; }
+    }
+  }
   if (!pdf && doi && document.querySelector('.core-container, .article__body, .literatumAuthors')) pdf = location.origin + '/doi/pdf/' + doi;   // Atypon sites
-  pdf = abs(pdf);
+  pdf = pdf ? abs(pdf) : '';                                         // (abs('') would be this page)
 
   return {
     pdf,
