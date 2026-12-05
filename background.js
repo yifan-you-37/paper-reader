@@ -213,56 +213,54 @@ chrome.tabs.onRemoved.addListener(async tabId => {
   if (drop.length) S.remove(drop);
 });
 
-// ---------- Feeds page: read articles in a hidden loader window ----------
-// The feeds page asks for an article (and prefetches the next ones). Each is opened in a tab of one
-// minimized window, read with extract.js like a normal article, and the tab is closed again.
-const loader = { win: null, winP: null, queue: [], running: new Map(), idle: null };
+// ---------- Feeds page: articles that can't be read in a frame ----------
+// Opened as background tabs in a collapsed "Paper Reader" tab group of the feeds window, read with
+// extract.js like a normal article, and closed again.
+const loader = { queue: [], running: new Map(), group: {} };
 const LOADER_MAX = 2;            // pages loading at once
 chrome.runtime.onMessage.addListener((msg, sender) => {
   if (!msg) return;
-  if (msg.type === 'feed-load') feedLoad(msg.url, msg.key, msg.front);
-  if (msg.type === 'feed-embeds' && sender.tab) allowEmbeds(sender.tab.id, msg.url);
+  if (msg.type === 'feed-load') feedLoad(msg.url, msg.key, msg.front, sender.tab && sender.tab.windowId);
+});
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg && msg.type === 'feed-embeds' && sender.tab) { allowEmbeds(sender.tab.id, msg.url).then(() => reply(true)); return true; }
 });
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg && msg.type === 'loader-status') { reply({ running: loader.running.size, queued: loader.queue.length }); }
 });
-function feedLoad(url, key, front) {
+function feedLoad(url, key, front, windowId) {
   if (loader.running.has(key)) return;
   const i = loader.queue.findIndex(q => q.key === key);
-  const job = i >= 0 ? loader.queue.splice(i, 1)[0] : { url, key };
+  const job = i >= 0 ? loader.queue.splice(i, 1)[0] : { url, key, windowId };
   if (front) loader.queue.unshift(job); else loader.queue.push(job);
   pumpLoader();
 }
-function loaderWindow() {
-  if (!loader.winP) loader.winP = (async () => {
-    if (loader.win != null && await chrome.windows.get(loader.win).catch(() => null)) return loader.win;
-    // a blank first tab keeps the window alive between articles
-    const w = await chrome.windows.create({ url: 'about:blank', state: 'minimized', focused: false });
-    return (loader.win = w.id);
-  })().finally(() => { loader.winP = null; });
-  return loader.winP;
-}
-async function loaderTab(url) {
-  try { return (await chrome.tabs.create({ windowId: await loaderWindow(), url, active: false })).id; }
-  catch (e) { loader.win = null; return (await chrome.tabs.create({ windowId: await loaderWindow(), url, active: false })).id; }
+async function loaderTab(url, windowId) {
+  const t = await chrome.tabs.create(Object.assign({ url, active: false }, windowId ? { windowId } : {}));
+  try {                                                        // tuck it into a collapsed group so it stays out of sight
+    const g = loader.group[t.windowId];
+    let groupId;
+    try { groupId = await chrome.tabs.group(g != null ? { groupId: g, tabIds: [t.id] } : { tabIds: [t.id], createProperties: { windowId: t.windowId } }); }
+    catch (e) { groupId = await chrome.tabs.group({ tabIds: [t.id], createProperties: { windowId: t.windowId } }); }
+    loader.group[t.windowId] = groupId;
+    await chrome.tabGroups.update(groupId, { title: 'Paper Reader', color: 'grey', collapsed: true });
+  } catch (e) { }
+  return t.id;
 }
 function pumpLoader() {
-  clearTimeout(loader.idle);
   while (loader.running.size < LOADER_MAX && loader.queue.length) {
     const job = loader.queue.shift();
     loader.running.set(job.key, job);
     runFeedJob(job).finally(() => { loader.running.delete(job.key); pumpLoader(); });
   }
-  if (!loader.running.size && !loader.queue.length && loader.win != null)
-    loader.idle = setTimeout(() => { if (loader.win != null) chrome.windows.remove(loader.win).catch(() => { }); loader.win = null; }, 60000);
 }
-async function runFeedJob({ url, key }) {
+async function runFeedJob({ url, key, windowId }) {
   const base = (await S.get(key))[key] || {};
   const put = v => S.set({ [key]: Object.assign({}, base, { error: null }, v) });
   let tabId = null;
   try {
     await put({ pending: true, step: 'page' });
-    tabId = await loaderTab(url);
+    tabId = await loaderTab(url, windowId);
     await S.set({ ['helper:' + tabId]: 1 });                 // auto-open leaves it alone
     for (let i = 0; i < 160; i++) {                          // doi.org redirects, then bot checks: wait for the real page
       const t = await chrome.tabs.get(tabId);

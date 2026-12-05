@@ -1,3 +1,12 @@
+// Feeds page: an invisible frame reading a publisher page (window.name "pr-load-…") reports in, so the
+// feeds page learns which frame it is and when it has loaded.
+(() => {
+  if (window.top === window || !/^pr-load-/.test(window.name)) return;
+  const say = () => { try { chrome.runtime.sendMessage({ type: 'pr-frame', name: window.name, url: location.href, title: document.title, rs: document.readyState }).catch(() => { }); } catch (e) { } };
+  say();
+  document.addEventListener('readystatechange', say);
+})();
+
 // Runs only inside the hidden publisher frame that the reader tab creates (window.name "pr-helper-…").
 // Downloads requested by the reader are made from here, i.e. from the publisher's own page, which sites
 // with bot checks (science.org, sagepub.com) accept, and streamed back to the reader in chunks.

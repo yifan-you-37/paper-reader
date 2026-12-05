@@ -210,8 +210,73 @@
     if (cur && !cur.pending && !cur.error) return cur;
     if (cur && cur.pending && !front) return null;           // already on its way
     await S.set({ [key]: { pending: true, step: 'page', title: it.title, url: it.pub } });
-    chrome.runtime.sendMessage({ type: 'feed-load', url: it.pub, key, front: !!front });
+    enqueue(it.pub, key, !!front);
     return null;
+  }
+
+  // ---------- reading publisher pages, out of sight ----------
+  // First try: the publisher's page in an invisible frame inside this page. If that doesn't give the article
+  // (bot checks, pages that refuse frames), the background script opens it in a collapsed tab group instead.
+  const LOAD_MAX = 2, jobs = [], running = new Set(), frameInfo = {};
+  chrome.runtime.onMessage.addListener((m, sender) => {      // the invisible frames report in (framefetch.js)
+    if (m && m.type === 'pr-frame' && sender.tab && myTab && sender.tab.id === myTab.id)
+      frameInfo[m.name] = Object.assign(m, { frameId: sender.frameId });
+  });
+  let myTab = null;
+  function enqueue(url, key, front) {
+    if (running.has(key)) return;
+    const i = jobs.findIndex(j => j.key === key);
+    const job = i >= 0 ? jobs.splice(i, 1)[0] : { url, key };
+    if (front) jobs.unshift(job); else jobs.push(job);
+    pump();
+  }
+  function pump() {
+    while (running.size < LOAD_MAX && jobs.length) {
+      const job = jobs.shift();
+      running.add(job.key);
+      readInFrame(job).finally(() => { running.delete(job.key); pump(); });
+    }
+  }
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const thin = d => !d || !d.title || !(d.figures.length || d.videos.length || (d.docs || []).length || (d.embeds || []).length);
+  async function readInFrame({ url, key }) {
+    const base = (await S.get(key))[key] || {};
+    const put = v => S.set({ [key]: Object.assign({}, base, { error: null }, v) });
+    if (!myTab) myTab = await chrome.tabs.getCurrent();
+    await chrome.runtime.sendMessage({ type: 'feed-embeds', url, wait: true }).catch(() => { });   // let it be framed
+    const name = 'pr-load-' + Math.random().toString(36).slice(2);
+    const fr = document.createElement('iframe');
+    fr.name = name;
+    fr.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');   // it can't navigate this page or open windows
+    fr.setAttribute('aria-hidden', 'true'); fr.tabIndex = -1;
+    fr.style.cssText = 'position:fixed;left:-20000px;top:0;width:1280px;height:900px;border:0;opacity:0;pointer-events:none';
+    fr.src = url;
+    document.body.append(fr);
+    let data = null;
+    try {
+      await put({ pending: true, step: 'page' });
+      let frameId = null, ready = 0;
+      for (let i = 0; i < 100; i++) {                         // up to 25 s
+        await sleep(250);
+        const st = frameInfo[name];
+        if (!st) continue;
+        frameId = st.frameId;
+        if (/\/\/(dx\.)?doi\.org\//.test(st.url) || /just a moment|attention required|checking your browser/i.test(st.title)) { ready = 0; continue; }
+        if (st.rs === 'complete') { if (++ready === 1) await put({ pending: true, step: 'finishing' }); if (ready >= 8) break; }   // give it 2 s more
+      }
+      if (frameId != null) {
+        await put({ pending: true, step: 'reading' });
+        const [r] = await chrome.scripting.executeScript({ target: { tabId: myTab.id, frameIds: [frameId] }, files: ['extract.js'], injectImmediately: true });
+        data = r && r.result;
+      }
+    } catch (e) { data = null; }
+    fr.src = 'about:blank'; fr.remove(); delete frameInfo[name];
+    if (thin(data)) {                                         // didn't work in a frame: read it in a hidden tab
+      chrome.runtime.sendMessage({ type: 'feed-load', url, key, front: true });
+      return;
+    }
+    data.tabId = null;
+    await S.set({ [key]: data });
   }
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area !== 'session') return;
@@ -323,7 +388,8 @@
     row('Files in memory', MBs(files), 'Videos unpacked from zips, PDFs and figures the open articles are holding');
     if (heap) row('Page scripts', MBs(heap), 'JavaScript memory of this page (Chrome\'s rounded figure)');
     row('Saved', MBs(loc + ses), 'Feeds (' + nArt + ' articles) and read marks: ' + MBs(loc) + '; article details: ' + MBs(ses));
-    if (bg && (bg.running || bg.queued)) row('Reading in background', String(bg.running + bg.queued));
+    const nbg = (bg ? bg.running + bg.queued : 0) + running.size + jobs.length;
+    if (nbg) row('Reading in background', String(nbg));
     const tip = $('div', 'mtip', 'Streaming videos and the page itself aren\'t counted. Chrome\'s Task Manager (Window ▸ Task Manager) shows the full figure.');
     box.append(tip);
   }
