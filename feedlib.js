@@ -107,6 +107,7 @@ const FeedLib = (() => {
       id: 'zotero:' + lib + '/' + x.key, feed: feedId, title: (d.title || '(untitled)').replace(/\s+/g, ' '),
       link: d.url || pub, html, date: Date.parse(d.dateAdded) || 0,
       authors: authors.slice(0, 8).join(', ') + (authors.length > 8 ? ' et al.' : ''), thumb: '', pub: pub || d.url || '',
+      venue, published: d.date || '',
       zotero: { lib, key: x.key, att: att || null },
     };
   }

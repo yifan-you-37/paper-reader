@@ -54,7 +54,7 @@
       const ids = [...it.children].filter(x => /^(identifier|doi)$/.test(x.localName)).map(x => x.textContent).join(' ');
       const d = Date.parse(txt(it, 'pubDate', 'date', 'updated', 'published')) || 0;
       const id = txt(it, 'guid', 'id') || link;
-      return { id, feed: url, title: txt(it, 'title').replace(/\s+/g, ' '), link, html, date: d,
+      return { id, feed: url, title: txt(it, 'title').replace(/\s+/g, ' '), link, html, date: d, venue: txt(it, 'source', 'category'),
         authors: [...it.children].filter(x => x.localName === 'creator' || x.localName === 'author').map(x => x.textContent.trim()).filter(Boolean).join(', '),
         thumb: thumbEl ? thumbEl.getAttribute('url') : '', pub: publisherUrl(html, ids + ' ' + id + ' ' + link, link) };
     }).filter(x => x.id && x.title);
@@ -131,7 +131,7 @@
 
   // ---------- read / star / archive ----------
   const isRead = id => !!readIds[id];
-  const copyOf = it => ({ id: it.id, feed: it.feed, title: it.title, link: it.link, html: it.html, date: it.date, authors: it.authors, thumb: it.thumb, pub: it.pub, zotero: it.zotero });
+  const copyOf = it => ({ id: it.id, feed: it.feed, title: it.title, link: it.link, html: it.html, date: it.date, authors: it.authors, thumb: it.thumb, pub: it.pub, zotero: it.zotero, venue: it.venue, published: it.published });
   let saveT = null;
   function save() {
     clearTimeout(saveT);
@@ -200,12 +200,8 @@
     row('archive', 'Archive', O.showArchiveCount ? Object.keys(archived).length : null, '', 'special');
     fl.append($('div', 'fsep'));
     for (const u of feedUrls) {
-      row(u, shortName(u), uc(unread(u)), (feeds[u] || {}).error);
-      const r = fl.lastChild, m = metaOf(u);
-      if (m && m.description) {
-        const d = $('div', 'fdesc', m.description); r.classList.add('hasdesc'); r.append(d);
-        if (!r.title) r.title = m.description + (m.journals && m.journals.length ? '\n\nJournals: ' + m.journals.join(', ') : '');
-      }
+      row(u, shortName(u), uc(unread(u)), (feeds[u] || {}).error, FeedLib.isZotero(u) ? 'zot' : '');
+      if (FeedLib.isZotero(u)) fl.lastChild.querySelector('.nm').title = 'Zotero collection';
     }
     if (!feedUrls.length) {
       const p = $('p', 'muted nofeeds', 'No feeds yet. ');
@@ -255,10 +251,8 @@
       const dot = $('div', 'dot'); dot.append($('i')); dot.title = 'Mark read / unread (m)';
       dot.onclick = ev => { ev.stopPropagation(); setRead(it.id, !isRead(it.id)); };
       const bd = $('div', 'bd');
-      const date = it.date ? new Date(it.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
-      bd.append($('div', 'ti', it.title), $('div', 'mt', [current === 'all' || current === 'starred' || current === 'archive' ? shortName(it.feed) : '', date, it.authors].filter(Boolean).join(' · ')));
+      bd.append($('div', 'ti', it.title), $('div', 'mt', cardMeta(it)));
       if (readyKeys.has(r.dataset.k)) bd.querySelector('.mt').append($('span', 'ld', ' · ready'));
-      const sn = plainCached(it).slice(0, 220); if (sn) bd.append($('div', 'sn', sn));
       const acts = $('div', 'acts');
       const st = $('a', 'st', '★'); st.title = 'Star (s)'; st.onclick = ev => { ev.stopPropagation(); setStar(it, !starred[it.id]); };
       const ar = $('a', 'ar', archived[it.id] ? '↩' : '⤓'); ar.title = archived[it.id] ? 'Move back to the feed (e)' : 'Archive: hide from the feed (e)';
@@ -271,6 +265,22 @@
       box.append(r);
     }
     box.scrollTop = keepRead ? top : 0;
+  }
+  // "Science Robotics · Dec 4" — Zotero papers: "Science Robotics · Mar 2024 · added Dec 4"
+  const thisYear = new Date().getFullYear();
+  const day = t => { const d = new Date(t); return d.toLocaleDateString(undefined, d.getFullYear() === thisYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' }); };
+  function published(raw) {
+    if (!raw) return '';
+    if (/^\d{4}$/.test(raw.trim())) return raw.trim();
+    const t = Date.parse(raw);
+    if (isNaN(t)) return raw.trim();
+    return /^\d{4}-\d{2}$/.test(raw.trim()) || !/\d{1,2}(st|nd|rd|th)?[ ,/-]|-\d{2}-\d{2}/.test(raw)
+      ? new Date(t).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : day(t);
+  }
+  function cardMeta(it) {
+    const where = it.venue || shortName(it.feed);
+    if (it.zotero) return [where, published(it.published), it.date ? 'added ' + day(it.date) : ''].filter(Boolean).join(' · ');
+    return [where, it.date ? day(it.date) : ''].filter(Boolean).join(' · ');
   }
   function plain(html) {
     const d = new DOMParser().parseFromString(html || '', 'text/html');
@@ -317,7 +327,30 @@
     }
     slot.el.append(f); slot.frame = f;
   }
+  // Your own PDF from Zotero's file storage, when there is one and WebDAV is set up
+  const hasPdf = it => !!(it && it.zotero && it.zotero.att && cfg.webdav && cfg.webdav.user);
+  const pdfFirst = it => hasPdf(it) && !/\/\/(dx\.)?doi\.org\//.test(it.pub || '');    // no DOI: no publisher page to read
+  async function showPdf(slot, why) {
+    if (slot.pdf) return;
+    slot.pdf = true;
+    if (slot.frame) { slot.frame.src = 'about:blank'; slot.frame.remove(); slot.frame = null; }
+    if (slot.pv) { slot.pv.remove(); slot.pv = null; }
+    if (slot.bar) slot.bar.remove();
+    const bar = $('div', 'loadbar'); bar.append($('span', 'spin'), $('span', 'msg', (why ? why + ' ' : '') + 'Opening your PDF…'));
+    slot.el.append(bar); slot.bar = bar;
+    try {
+      const f = await FeedLib.storedFile(slot.item.zotero.att, cfg.webdav);
+      slot.pdfUrl = URL.createObjectURL(f.blob);
+      const fr = $('iframe'); fr.src = slot.pdfUrl; fr.title = f.name;
+      bar.remove(); slot.bar = null; slot.el.append(fr); slot.frame = fr;
+    } catch (e) {
+      bar.className = 'loadbar bad';
+      bar.querySelector('.msg').textContent = 'Could not open your PDF (' + e.message + '). ';
+      if (slot.item.pub) { const a = $('a', '', 'Publisher\'s page ↗'); a.href = slot.item.pub; a.target = '_blank'; bar.querySelector('.msg').append(a); }
+    }
+  }
   function slotFail(slot, it, msg) {
+    if (hasPdf(it)) return showPdf(slot, 'The publisher\'s page couldn\'t be read.');
     if (!slot.bar) return;
     slot.bar.className = 'loadbar bad';
     const m = slot.bar.querySelector('.msg'); m.textContent = 'Could not read the publisher\'s page (' + msg + '). ';
@@ -449,8 +482,10 @@
     for (const s of slots) {
       if (!ch[s.key] || !ch[s.key].newValue) continue;
       const v = ch[s.key].newValue, it = s.item;
+      if (s.pdf) continue;
       if (v.error) slotFail(s, it, v.error);
       else if (v.pending) { if (s.bar) s.bar.querySelector('.msg').textContent = STEP[v.step] || STEP.page; }
+      else if (hasPdf(it) && thin(v)) showPdf(s, 'No figures on the linked page.');
       else showFull(s, v);
     }
     for (const k in ch) {                                    // mark articles that are ready to open instantly
@@ -485,12 +520,14 @@
     } else {
       slot = { id: it.id, key: keyOf(it.id), item: it, el: $('div', 'slot') };
       byId('slots').append(slot.el); slots.push(slot);
+      if (pdfFirst(it)) { showPdf(slot); trimSlots(); return; }
       const ready = await load(it, true);
-      if (ready) showFull(slot, ready);
+      if (ready && hasPdf(it) && thin(ready)) showPdf(slot, 'No figures on the linked page.');
+      else if (ready) showFull(slot, ready);
       else {
         makePreview(it, slot);
         const v = (await S.get(slot.key))[slot.key];             // it may have finished meanwhile
-        if (v && !v.pending && !v.error) showFull(slot, v);
+        if (v && !v.pending && !v.error && !slot.pdf) { if (hasPdf(it) && thin(v)) showPdf(slot, 'No figures on the linked page.'); else showFull(slot, v); }
       }
       trimSlots();
     }
@@ -499,6 +536,7 @@
     let n = 0;
     for (const nx of list.slice(i + 1)) {
       if (n >= O.prefetch) break;
+      if (pdfFirst(nx)) continue;                              // nothing to read ahead: it opens your PDF
       n++;
       load(nx, false);
     }
@@ -507,6 +545,7 @@
     while (slots.length > O.keepLoaded) {                         // unload the oldest: its videos stop and memory is freed
       const old = slots.shift();
       if (old.frame) old.frame.src = 'about:blank';
+      if (old.pdfUrl) URL.revokeObjectURL(old.pdfUrl);
       old.el.remove();
     }
   }
