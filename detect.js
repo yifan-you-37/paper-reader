@@ -22,9 +22,10 @@
     if (k === last) return;
     last = k;
     chrome.runtime.sendMessage(Object.assign({ type: 'page-status', url: location.href }, st)).catch(() => { });
+    // auto-open decision: the background only opens the reader when there is something to show
+    if (st.article) chrome.runtime.sendMessage(Object.assign({ type: 'article-page', url: location.href }, st)).catch(() => { });
   };
   send();
-  if (isArticle()) chrome.runtime.sendMessage({ type: 'article-page', url: location.href }).catch(() => { });
   // pages such as IEEE add their full text after loading: keep the count current for a while
   let t;
   const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(send, 1200); });

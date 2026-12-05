@@ -323,7 +323,17 @@
   });
 
   if (ieeeMediaPage && !docs.length && !videos.length) docs.push({ url: ieeeMediaPage, name: 'Supplemental Items', label: 'Supplemental Items (open on IEEE Xplore)', kind: 'page', size: '' });
+  // publisher's PDF of the article
+  let pdf = meta('citation_pdf_url') || (ieee && ieee.pdfUrl ? abs(ieee.pdfUrl) : '');
+  if (!pdf) {
+    const a = document.querySelector('a[href*="/doi/pdf/"], a[href*="/doi/epdf/"], a[href*="/doi/reader/"], a[href*="/stamp/stamp.jsp"], a[data-track-action*="download pdf" i], a.pdf-download, a[title="PDF" i], a[aria-label*="download pdf" i]');
+    if (a) pdf = a.href;
+  }
+  if (!pdf && doi && document.querySelector('.core-container, .article__body, .literatumAuthors')) pdf = location.origin + '/doi/pdf/' + doi;   // Atypon sites
+  pdf = abs(pdf);
+
   return {
+    pdf,
     url: location.href, title, authors, people, affs, notes, journal, date, doi, abstract, figures, videos,
     embeds, docs, extracted: new Date().toISOString()
   };

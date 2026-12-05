@@ -70,16 +70,18 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
   const k = sender.tab.id + ' ' + norm(sender.tab.url);
   if (busy.has(k)) return;
   busy.add(k);
-  onArticlePage(sender.tab).catch(e => fail(sender.tab.id, e.message)).finally(() => setTimeout(() => busy.delete(k), 3000));
+  onArticlePage(sender.tab, msg).catch(e => fail(sender.tab.id, e.message)).finally(() => busy.delete(k));
 });
 
-async function onArticlePage(tab) {
+async function onArticlePage(tab, st) {
   const id = tab.id, url = norm(tab.url);
+  const worthIt = !!st && (st.figures > 0 || st.media > 0);       // the icon would be coloured
   if ((await S.get('helper:' + id))['helper:' + id]) return;          // our own background tab
   const pk = 'pending:' + id, pending = (await S.get(pk))[pk];
   if (pending) {                                                         // we sent this tab here from PubMed etc.
     if (Date.now() - pending.t > 90000) { await S.remove(pk); return; }
     if (isAggregator(tab.url)) return;                                   // still on the way
+    if (pending.how === 'auto' && !worthIt) return;                      // auto: wait for figures/supplements (later reports)
     await S.remove(pk);
     const s = await settings();
     await openViewer(tab, pending.how === 'auto' || s.autoOpen ? s.autoOpenMode : 'newtab');
@@ -89,6 +91,7 @@ async function onArticlePage(tab) {
   if (!s.autoOpen) return;
   const gk = 'shown:' + id + ':' + url;
   if ((await S.get(gk))[gk]) return;                                     // already shown here: back button / Original
+  if (!isAggregator(tab.url) && !worthIt) return;                        // nothing to show (grey icon): leave the page alone
   await S.set({ [gk]: 1 });
   if (isAggregator(tab.url)) {
     if (!s.autoAggregator) return;
@@ -156,7 +159,13 @@ async function openViewer(tab, mode) {
   } else {                                         // open the reader at once and fill it in when the page has been read
     const base = { title: tab.title && !/^https?:/.test(tab.title) ? tab.title : '', url: tab.url };
     await S.set({ [key]: Object.assign({ pending: true, step: 'page' }, base) });
-    const viewerId = (await chrome.tabs.create({ url: 'about:blank', index: tab.index + 1, openerTabId: tab.id })).id;
+    const backUrl = chrome.runtime.getURL('back.html?to=' + encodeURIComponent(tab.url) + '&tab=' + tab.id);   // Back from the reader returns here
+    const viewerId = (await chrome.tabs.create({ url: backUrl, index: tab.index + 1, openerTabId: tab.id })).id;
+    for (let i = 0; i < 20; i++) {                 // let the Back page load once so it knows it was visited
+      const t = await chrome.tabs.get(viewerId).catch(() => null);
+      if (!t || t.status === 'complete') break;
+      await sleep(50);
+    }
     await allowEmbeds(viewerId, tab.url);
     await chrome.tabs.update(viewerId, { url: chrome.runtime.getURL('viewer.html?k=' + key) });
     let last = '';

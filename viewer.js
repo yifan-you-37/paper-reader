@@ -264,19 +264,28 @@
   navLink('videos', 'Videos');
   navLink('figures', 'Figures (' + D.figures.length + ')');
   navLink('supp', 'Supplementary');
-  const orig = $('a', '', 'Original'); orig.href = D.url; orig.title = 'Show the publisher\'s page in this tab';
+  // Original: the publisher's page. Switch to its tab if it is still open; otherwise open it in this tab.
+  const orig = $('a', '', 'Original'); orig.href = D.url; orig.title = 'The publisher\'s page for this article';
   orig.onclick = async (ev) => {
     if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button === 1) return;   // let ⌘-click open a new tab as usual
     ev.preventDefault();
     try {
+      const want = new URL(D.url); want.hash = '';
+      if (D.tabId) {
+        const t = await chrome.tabs.get(D.tabId).catch(() => null);
+        if (t && new URL(t.url).origin === want.origin) { await chrome.tabs.update(t.id, { active: true }); return; }
+      }
       const me = await chrome.tabs.getCurrent();
-      const u = new URL(D.url); u.hash = '';
-      await chrome.storage.session.set({ ['shown:' + me.id + ':' + u.href]: 1 });     // don't bounce back into the reader
+      await chrome.storage.session.set({ ['shown:' + me.id + ':' + want.href]: 1 });     // don't bounce back into the reader
       await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [me.id * 2 + 1, me.id * 2 + 2] });
     } catch (e) { }
     location.href = D.url;
   };
   nav.append(orig);
+  if (D.pdf) {
+    const pdf = $('a', '', 'PDF'); pdf.href = D.pdf; pdf.target = '_blank'; pdf.title = 'The publisher\'s PDF of this article (new tab)';
+    nav.append(pdf);
+  }
   const busyEl = $('span', 'busy'); nav.append(busyEl);
   setInterval(() => {
     const vids = [...document.querySelectorAll('#vgrid video')].filter(v => v.readyState < 1 && !v.error && v.getAttribute('src')).length

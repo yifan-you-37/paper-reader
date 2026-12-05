@@ -11,6 +11,8 @@ A Chrome extension for reading journal articles. Click the toolbar button on an 
 
 Shortcut: **Alt+Shift+R**.
 
+In the reader, **Original** takes you to the publisher's page (switching to its tab if it is still open), **PDF** opens the publisher's PDF in a new tab, and the browser's **Back** button returns to the publisher's page.
+
 The toolbar icon is **coloured** when the page has figures, videos or supplementary files for the reader, and **grey** when it doesn't (hover over it to see what was found).
 
 You can click the button while the article is still loading: the reader tab opens straight away, shows what it is waiting for, and fills in once the publisher's page is ready. While videos and documents are still downloading, the top bar shows **Still loading: …**.
@@ -20,7 +22,7 @@ You can click the button while the article is still loading: the reader tab open
 Click **Settings** in the reader (or right-click the toolbar button → Options):
 
 - **Theme:** follow system, light or dark.
-- **Open the reader automatically:** when you open a journal article, the reader opens by itself. Choose whether it **replaces the article tab** or **opens in a new tab and switches to it**, keeping the publisher's page open behind it. **Original** in the reader shows the publisher's page in the same tab without switching back, and the back button works as usual.
+- **Open the reader automatically:** when you open a journal article that has figures, videos or supplementary files (coloured icon), the reader opens by itself; pages with nothing to show are left alone. Choose whether it **replaces the article tab** or **opens in a new tab and switches to it**, keeping the publisher's page open behind it. **Original** in the reader shows the publisher's page in the same tab without switching back, and the back button works as usual.
 - **Load movie zips automatically, whatever their size:** off by default, so zips over 80 MB wait for a click.
 - **Also on PubMed, PMC, ResearchGate and similar sites:** with auto-open on, the tab first goes to the publisher's page (via the paper's DOI) and opens the reader there.
 
