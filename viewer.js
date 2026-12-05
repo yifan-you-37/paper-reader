@@ -3,9 +3,42 @@
   const main = document.getElementById('main'), nav = document.getElementById('nav');
   const key = new URLSearchParams(location.search).get('k');
   const store = key ? await chrome.storage.session.get(key) : {};
-  const D = store[key];
+  let D = store[key];
   main.textContent = '';
   if (!D) { main.append($('p', 'muted', 'This reader tab has expired (Chrome was restarted). Go back to the article and click the Paper Reader button again.')); return; }
+
+  // The reader opens straight away; the article page may still be loading. Show progress until its details arrive.
+  if (D.pending || D.error) {
+    const STEPS = [['page', 'Waiting for the publisher\'s page to load'], ['finishing', 'Page is usable, giving it a moment to finish'], ['reading', 'Reading title, authors, figures, videos and supplements']];
+    document.title = D.title || 'Paper Reader';
+    const hdr = $('div', 'loading');
+    const t = $('h1', '', D.title || 'Opening article…');
+    const ul = $('ul', 'steps');
+    const err = $('p', 'status bad');
+    const orig = $('a', '', 'Open the publisher\'s page'); orig.href = D.url;
+    hdr.append($('div', 'sub', (() => { try { return new URL(D.url).hostname; } catch (e) { return ''; } })()), t, ul, err);
+    main.append(hdr);
+    const paint = v => {
+      if (v.title) { t.textContent = v.title; document.title = v.title; }
+      ul.textContent = '';
+      const cur = STEPS.findIndex(x => x[0] === v.step);
+      STEPS.forEach(([k, label], i) => ul.append($('li', i < cur ? 'done' : i === cur ? 'now' : 'todo', label)));
+      if (v.error) { err.textContent = 'Could not read the article page: ' + v.error + '. '; err.append(orig); ul.querySelectorAll('.now').forEach(li => li.className = 'todo'); }
+    };
+    paint(D);
+    D = await new Promise(resolve => {
+      const l = (ch, area) => {
+        if (area !== 'session' || !ch[key]) return;
+        const v = ch[key].newValue;
+        if (!v) return;
+        if (v.pending || v.error) { paint(v); return; }
+        chrome.storage.onChanged.removeListener(l);
+        resolve(v);
+      };
+      chrome.storage.onChanged.addListener(l);
+    });
+    main.textContent = '';
+  }
 
   document.title = D.title;
   chrome.storage.onChanged.addListener((ch, area) => { if (area === 'sync' && ch.playAllStart) SET.playAllStart = ch.playAllStart.newValue; });
@@ -244,6 +277,17 @@
     location.href = D.url;
   };
   nav.append(orig);
+  const busyEl = $('span', 'busy'); nav.append(busyEl);
+  setInterval(() => {
+    const vids = [...document.querySelectorAll('#vgrid video')].filter(v => v.readyState < 1 && !v.error && v.getAttribute('src')).length
+      + document.querySelectorAll('#vgrid .loadcard:not(.idle)').length;
+    const docs = [...document.querySelectorAll('.status')].filter(x => /^(Downloading|Converting|Unpacking|Loading)/.test(x.textContent)).length
+      + [...document.querySelectorAll('.doc .name')].filter(n => /checking file type/.test(n.textContent)).length;
+    const parts = [];
+    if (vids) parts.push(vids + ' video' + (vids > 1 ? 's' : ''));
+    if (docs) parts.push(docs + ' document' + (docs > 1 ? 's' : ''));
+    busyEl.textContent = parts.length ? 'Still loading: ' + parts.join(', ') : '';
+  }, 600);
   const gear = $('a', '', 'Settings'); gear.onclick = () => chrome.runtime.openOptionsPage(); nav.append(gear);
 
   // ---------- update check (compares with the manifest on GitHub) ----------
@@ -368,7 +412,7 @@
     const a = $('a', '', name); a.href = href || src; a.target = '_blank'; if (src.startsWith('blob:')) a.download = name;
     lbl.append(a);
     if (!playable(name) && /\.(avi|wmv|mkv|mpe?g)$/i.test(name)) {
-      const ph = $('div', 'loadcard muted', 'Chrome can\'t play .' + name.split('.').pop() + ' files. Use the link below to download it.');
+      const ph = $('div', 'loadcard idle muted', 'Chrome can\'t play .' + name.split('.').pop() + ' files. Use the link below to download it.');
       c.append(ph, lbl); grid.append(c);
       return c;
     }
@@ -495,12 +539,12 @@
 
   // movie zips get a loader card in the video grid
   D.docs.filter(zipIsMedia).forEach(d => {
-    const c = $('div', 'card loadcard');
+    const c = $('div', 'card loadcard idle');
     c.append($('div', '', d.label.length > 80 ? 'Supplementary multimedia' : d.label), $('div', 'muted', d.name + (d.size ? ' · ' + d.size : '')));
     const b = $('button', '', 'Load videos from this zip'), st = $('div', 'status');
     c.append(b, st);
     b.onclick = async () => {
-      b.disabled = true;
+      b.disabled = true; c.classList.remove('idle');
       try {
         const files = await openZip(d, st);
         const vids = files.filter(f => isVid(f.name));
@@ -509,7 +553,7 @@
         if (!vids.length) st.textContent = 'No videos inside this zip.';
         else if (!c.querySelector('a')) c.remove(); else { b.remove(); }
       } catch (e) {
-        st.className = 'status bad'; st.textContent = 'Could not download (' + e.message + '). ';
+        c.classList.add('idle'); st.className = 'status bad'; st.textContent = 'Could not download (' + e.message + '). ';
         const a = $('a', '', 'Download the zip instead'); a.href = d.url; st.append(a); b.disabled = false;
       }
     };

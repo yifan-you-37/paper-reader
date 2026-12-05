@@ -11,6 +11,8 @@ A Chrome extension for reading journal articles. Click the toolbar button on an 
 
 Shortcut: **Alt+Shift+R**.
 
+You can click the button while the article is still loading: the reader tab opens straight away, shows what it is waiting for, and fills in once the publisher's page is ready. While videos and documents are still downloading, the top bar shows **Still loading: …**.
+
 ## Settings
 
 Click **Settings** in the reader (or right-click the toolbar button → Options):

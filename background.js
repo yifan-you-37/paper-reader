@@ -92,20 +92,54 @@ async function goToPublisher(tabId, doi, how) {
 }
 
 // ---------- open the reader ----------
-async function openViewer(tab, mode) {
-  const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['extract.js'] });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Wait (up to ~15 s) for the article page to be readable, then run the extractor in it.
+async function extractFrom(tabId, onStep) {
+  for (let i = 0; i < 50; i++) {
+    const t = await chrome.tabs.get(tabId);
+    if (t.status === 'complete') break;
+    let rs = 'loading';
+    try { const [r] = await chrome.scripting.executeScript({ target: { tabId }, injectImmediately: true, func: () => document.readyState }); rs = r.result; } catch (e) { }
+    if (rs !== 'loading' && i >= 10) break;          // DOM is there and we gave it 3 s: good enough
+    if (onStep) await onStep(rs === 'loading' ? 'page' : 'finishing');
+    await sleep(300);
+  }
+  if (onStep) await onStep('reading');
+  const [res] = await chrome.scripting.executeScript({ target: { tabId }, files: ['extract.js'], injectImmediately: true });
   const data = res && res.result;
   if (!data) throw new Error('nothing found on this page');
-  data.tabId = mode === 'replace' ? null : tab.id;      // the article tab, used to fetch files some sites block
+  return data;
+}
+async function openViewer(tab, mode) {
   const key = 'a' + Date.now() + '-' + tab.id;
-  await S.set({ [key]: data });
+  if (mode === 'replace') {                        // the article page must stay until it has been read
+    const data = await extractFrom(tab.id);
+    data.tabId = null;
+    await S.set({ [key]: data, ['shown:' + tab.id + ':' + norm(data.url)]: 1 });
+    await allowEmbeds(tab.id, data.url);
+    await chrome.tabs.update(tab.id, { url: chrome.runtime.getURL('viewer.html?k=' + key) });
+  } else {                                         // open the reader at once and fill it in when the page has been read
+    const base = { title: tab.title && !/^https?:/.test(tab.title) ? tab.title : '', url: tab.url };
+    await S.set({ [key]: Object.assign({ pending: true, step: 'page' }, base) });
+    const viewerId = (await chrome.tabs.create({ url: 'about:blank', index: tab.index + 1, openerTabId: tab.id })).id;
+    await allowEmbeds(viewerId, tab.url);
+    await chrome.tabs.update(viewerId, { url: chrome.runtime.getURL('viewer.html?k=' + key) });
+    let last = '';
+    try {
+      const data = await extractFrom(tab.id, async step => {
+        if (step === last) return;
+        last = step;
+        const t = await chrome.tabs.get(tab.id).catch(() => null);
+        await S.set({ [key]: Object.assign({ pending: true, step }, base, t && t.title && !/^https?:/.test(t.title) ? { title: t.title } : {}) });
+      });
+      data.tabId = tab.id;
+      await S.set({ [key]: data });
+    } catch (e) {
+      await S.set({ [key]: Object.assign({ error: e.message, step: last }, base) });
+    }
+  }
   const old = Object.keys(await S.get(null)).filter(k => /^a\d+-/.test(k)).sort((a, b) => parseInt(b.slice(1)) - parseInt(a.slice(1))).slice(30);
   if (old.length) await S.remove(old);
-  let viewerId = tab.id;
-  if (mode === 'replace') await S.set({ ['shown:' + tab.id + ':' + norm(data.url)]: 1 });
-  else viewerId = (await chrome.tabs.create({ url: 'about:blank', index: tab.index + 1, openerTabId: tab.id })).id;
-  await allowEmbeds(viewerId, data.url);
-  await chrome.tabs.update(viewerId, { url: chrome.runtime.getURL('viewer.html?k=' + key) });
 }
 
 // Video players such as Science's Cadmore refuse to be shown inside any page but the publisher's.
