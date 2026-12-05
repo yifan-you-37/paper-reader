@@ -461,19 +461,22 @@
   const pbtns = presets.map(([t, w, tip]) => { const b = $('button', 'preset', t); b.title = tip; b.onclick = () => setTile(w, true); return b; });
   sizer.append($('span', 'muted', 'Size'), slider, ...pbtns);
   bar.append(sizer);
-  function setTile(w, save) {
+  // Default size follows the number of videos: L up to 4, M up to 6, S beyond. Picking a size yourself
+  // keeps it for this article; the next article starts from the default again.
+  let manualTile = false, vidCount = 0;
+  const autoTile = () => vidCount <= 4 ? 480 : vidCount <= 6 ? 340 : 220;
+  function setTile(w, manual) {
+    if (manual) manualTile = true;
     w = Math.max(180, Math.min(MAXW, +w || 340));
     slider.value = w;
     grid.style.gridTemplateColumns = w >= MAXW ? '1fr' : 'repeat(auto-fill, minmax(' + w + 'px, 1fr))';
     pbtns.forEach((b, i) => b.classList.toggle('on', presets[i][1] === w));
-    if (save) chrome.storage.sync.set({ videoTile: w });
   }
   slider.oninput = () => setTile(slider.value, false);
   slider.onchange = () => setTile(slider.value, true);
-  setTile(SET.videoTile, false);
+  setTile(autoTile(), false);
   main.append(bar, grid);
-  let vidCount = 0;
-  const countVids = () => { vidH.textContent = 'Videos (' + vidCount + ')'; navLink('videos', 'Videos (' + vidCount + ')'); };
+  const countVids = () => { if (!manualTile && +slider.value !== autoTile()) setTile(autoTile(), false); vidH.textContent = 'Videos (' + vidCount + ')'; navLink('videos', 'Videos (' + vidCount + ')'); };
 
   function videoCard(src, label, name, href) {
     vidCount++; countVids();
