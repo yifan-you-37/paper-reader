@@ -16,7 +16,7 @@ Shortcut: **Alt+Shift+R**.
 Click **Settings** in the reader (or right-click the toolbar button → Options):
 
 - **Theme:** follow system, light or dark.
-- **Open the reader automatically:** when you open a journal article, the tab switches to the reader. **Original** in the reader shows the publisher's page in the same tab without switching back, and the back button works as usual.
+- **Open the reader automatically:** when you open a journal article, the reader opens by itself. Choose whether it **replaces the article tab** or **opens in a new tab and switches to it**, keeping the publisher's page open behind it. **Original** in the reader shows the publisher's page in the same tab without switching back, and the back button works as usual.
 - **Load movie zips automatically, whatever their size:** off by default, so zips over 80 MB wait for a click.
 - **Also on PubMed, PMC, ResearchGate and similar sites:** with auto-open on, the tab first goes to the publisher's page (via the paper's DOI) and opens the reader there.
 
@@ -57,7 +57,7 @@ When a newer version is on GitHub, a yellow **Update available** label appears a
 ## Troubleshooting
 
 - **Red "!" on the button:** the page couldn't be read (for example a `chrome://` page or a PDF). Hover over the button for the reason.
-- **"Could not load it here":** the publisher refused the download. Some sites (science.org) only allow downloads from their own page, so the reader fetches through the article tab, or, when the reader replaced that tab, through a background tab it opens on the article and closes again after 45 seconds idle. If that also fails, use **Open in tab**.
+- **"Could not load it here":** the publisher refused the download. Some sites (science.org, sagepub.com) only allow downloads from their own page, so the reader fetches through the publisher's tab when it is still open. When the reader replaced that tab, it loads the publisher's page invisibly inside the reader and fetches from there; only if that fails does it open the page in a minimized window, closed again after 45 seconds idle. If all of that fails, use **Open in tab**.
 - **No videos found:** some journals list supplementary files on a separate page. Open that page and click the button there.
 - **.avi files:** Chrome can't play them; the card links to the download.
 
@@ -70,6 +70,7 @@ Nothing is saved to your disk unless you click a download or Save link. Videos, 
 - `extract.js` runs in the article tab and collects metadata, figures, videos and supplementary links.
 - `viewer.html`, `viewer.js`, `viewer.css` build the reader tab.
 - `background.js` handles the toolbar button, auto-open, and the jump from PubMed/ResearchGate to the publisher.
+- `framefetch.js` runs only inside the reader's hidden publisher frame and downloads files the publisher blocks from elsewhere.
 - `detect.js` runs on every page and only reports whether it looks like a journal article (it reads the page's citation tags; nothing is sent anywhere).
 - `options.html`, `options.js`, `theme.js` are the settings page and theme switching.
 - `zip.js` is a small zip reader used to unpack movie zips in the browser.

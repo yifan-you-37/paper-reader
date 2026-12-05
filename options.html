@@ -21,6 +21,10 @@
     <legend>Opening articles</legend>
     <label><input type="checkbox" id="autoOpen"><span>Open the reader automatically
       <small>When you open a journal article, the tab switches to the reader. Use "Original" in the reader to see the publisher's page (it won't switch back again), or the browser's back button.</small></span></label>
+    <label class="indent"><input type="radio" name="autoOpenMode" value="replace"><span>Replace the article tab with the reader
+      <small>One tab per paper. Files the publisher only lets its own page download are fetched invisibly in the background.</small></span></label>
+    <label class="indent"><input type="radio" name="autoOpenMode" value="newtab"><span>Open the reader in a new tab and switch to it
+      <small>The publisher's page stays open in the tab behind it, and blocked files are fetched through that tab.</small></span></label>
     <label class="indent"><input type="checkbox" id="autoAggregator"><span>Also when the paper is on PubMed, PMC, ResearchGate and similar sites
       <small>Goes to the publisher's page first and opens the reader there.</small></span></label>
   </fieldset>

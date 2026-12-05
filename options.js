@@ -1,4 +1,4 @@
-const DEFAULTS = { theme: 'system', autoOpen: false, autoAggregator: true, autoZip: false };
+const DEFAULTS = { theme: 'system', autoOpen: false, autoOpenMode: 'replace', autoAggregator: true, autoZip: false };
 const saved = document.getElementById('saved');
 let t;
 const flash = () => { saved.textContent = 'Saved'; clearTimeout(t); t = setTimeout(() => { saved.textContent = ''; }, 1500); };
@@ -11,7 +11,9 @@ chrome.storage.sync.get(DEFAULTS).then(s => {
   });
   const auto = document.getElementById('autoOpen'), agg = document.getElementById('autoAggregator');
   auto.checked = s.autoOpen; agg.checked = s.autoAggregator;
-  const sync = () => { agg.disabled = !auto.checked; agg.closest('label').style.opacity = auto.checked ? 1 : 0.5; };
+  const modes = [...document.querySelectorAll('input[name=autoOpenMode]')];
+  modes.forEach(r => { r.checked = r.value === s.autoOpenMode; r.onchange = () => { chrome.storage.sync.set({ autoOpenMode: r.value }).then(flash); }; });
+  const sync = () => [agg, ...modes].forEach(el => { el.disabled = !auto.checked; el.closest('label').style.opacity = auto.checked ? 1 : 0.5; });
   sync();
   auto.onchange = () => { sync(); chrome.storage.sync.set({ autoOpen: auto.checked }).then(flash); };
   agg.onchange = () => { chrome.storage.sync.set({ autoAggregator: agg.checked }).then(flash); };

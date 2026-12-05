@@ -68,50 +68,120 @@
   });
   let running = 0; const queue = [];
   const pump = () => { while (running < 2 && queue.length) { const job = queue.shift(); running++; job().finally(() => { running--; pump(); }); } };
-  // The tab used for those downloads: the article tab if it's still on the publisher's site,
-  // otherwise a background tab we open on the article and close again when idle.
-  let helperP = null, helperId = null, helperTimer = null;
+  // Where blocked downloads are made from, in order:
+  //   1. the article tab, if it is still open on the publisher's page (reader opened with the button);
+  //   2. a hidden frame of the publisher's page inside this reader tab (no extra tab);
+  //   3. a minimized window on the article, closed again when idle.
+  let helperP = null, helperId = null, helperWin = null, helperTimer = null;
   const originOf = u => { try { return new URL(u).origin; } catch (e) { return ''; } };
-  async function articleTab(fileUrl) {
-    const want = [originOf(D.url), originOf(fileUrl)];
-    if (D.tabId) {
-      try { const t = await chrome.tabs.get(D.tabId); if (want.includes(originOf(t.url))) return t.id; } catch (e) { }
-    }
+  async function articleTabIfOpen(fileUrl) {
+    if (!D.tabId) return null;
+    try { const t = await chrome.tabs.get(D.tabId); if ([originOf(D.url), originOf(fileUrl)].includes(originOf(t.url))) return t.id; } catch (e) { }
+    return null;
+  }
+  // -- hidden frame --
+  let frameP = null, frameEl = null, frameTimer = null, frameDead = false;
+  const frameJobs = {};
+  function hiddenFrame() {
+    if (frameP) return frameP;
+    frameP = new Promise((resolve, reject) => {
+      const nonce = Math.random().toString(36).slice(2);
+      const to = setTimeout(() => { frameDead = true; reject(new Error('publisher page did not load in the background')); }, 15000);
+      const onC = port => {
+        if (port.name !== 'pr-frame-' + nonce) return;
+        chrome.runtime.onConnect.removeListener(onC);
+        clearTimeout(to);
+        port.onMessage.addListener(m => {
+          const j = frameJobs[m.id]; if (!j) return;
+          if (m.err) { delete frameJobs[m.id]; j.reject(new Error(m.err)); return; }
+          if (m.chunk) {
+            const bin = atob(m.chunk), u = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+            j.parts.push(u);
+            if (j.onProgress) j.onProgress(m.got, m.total);
+          }
+          if (m.done) { delete frameJobs[m.id]; j.resolve(new Blob(j.parts, { type: m.type })); }
+        });
+        port.onDisconnect.addListener(() => { frameP = null; frameEl && frameEl.remove(); frameEl = null; Object.values(frameJobs).forEach(j => j.reject(new Error('background page closed'))); });
+        resolve(port);
+      };
+      chrome.runtime.onConnect.addListener(onC);
+      frameEl = document.createElement('iframe');
+      frameEl.name = 'pr-helper-' + nonce;
+      frameEl.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');   // no top-navigation: it can't take over the reader
+      frameEl.setAttribute('aria-hidden', 'true');
+      frameEl.tabIndex = -1;
+      frameEl.style.cssText = 'position:fixed;width:1px;height:1px;left:-10px;top:-10px;opacity:0;pointer-events:none;border:0';
+      frameEl.src = D.url;
+      document.body.append(frameEl);
+    }).catch(e => { frameP = null; frameEl && frameEl.remove(); frameEl = null; throw e; });
+    return frameP;
+  }
+  let jobSeq = 0;
+  async function viaFrame(url, onProgress) {
+    const port = await hiddenFrame();
+    const id = ++jobSeq;
+    const done = new Promise((resolve, reject) => { frameJobs[id] = { resolve, reject, onProgress, parts: [] }; });
+    port.postMessage({ id, url });
+    const blob = await done;
+    clearTimeout(frameTimer);
+    frameTimer = setTimeout(() => { if (!Object.keys(frameJobs).length && frameEl) { frameEl.remove(); frameEl = null; frameP = null; } }, 60000);
+    return blob;
+  }
+  // -- minimized window (last resort) --
+  async function helperWindowTab() {
     if (!helperP) helperP = (async () => {
-      const me = await chrome.tabs.getCurrent();
-      const t = await chrome.tabs.create({ url: D.url, active: false, index: me.index + 1, openerTabId: me.id });
-      helperId = t.id;
-      await chrome.storage.session.set({ ['helper:' + t.id]: 1 });     // so auto-open leaves this tab alone
+      let tabId;
+      try {
+        const w = await chrome.windows.create({ url: D.url, state: 'minimized', focused: false });
+        helperWin = w.id; tabId = w.tabs[0].id;
+      } catch (e) {
+        const me = await chrome.tabs.getCurrent();
+        tabId = (await chrome.tabs.create({ url: D.url, active: false, index: me.index + 1, openerTabId: me.id })).id;
+      }
+      helperId = tabId;
+      await chrome.storage.session.set({ ['helper:' + tabId]: 1 });     // so auto-open leaves it alone
       const want = originOf(D.url);
-      for (let i = 0; i < 100; i++) {                                 // wait up to ~25 s for the article to load
-        const cur = await chrome.tabs.get(t.id);
+      for (let i = 0; i < 100; i++) {
+        const cur = await chrome.tabs.get(tabId);
         if (cur.status === 'complete' && originOf(cur.url) === want) break;
         await new Promise(r => setTimeout(r, 250));
       }
-      return t.id;
+      return tabId;
     })().catch(e => { helperP = null; throw e; });
     return helperP;
   }
+  function closeHelper() {
+    if (helperWin) chrome.windows.remove(helperWin).catch(() => { });
+    else if (helperId) chrome.tabs.remove(helperId).catch(() => { });
+    helperWin = null; helperId = null; helperP = null;
+  }
   function touchHelper() {
     clearTimeout(helperTimer);
-    helperTimer = setTimeout(() => { if (helperId && running === 0 && !queue.length) { chrome.tabs.remove(helperId).catch(() => { }); helperId = null; helperP = null; } else touchHelper(); }, 45000);
+    helperTimer = setTimeout(() => { if (helperId && running === 0 && !queue.length) closeHelper(); else touchHelper(); }, 45000);
   }
-  addEventListener('pagehide', () => { if (helperId) chrome.tabs.remove(helperId).catch(() => { }); });
+  addEventListener('pagehide', () => closeHelper());
+  async function viaTab(tabId, url, onProgress) {
+    const name = 'pr-' + Date.now() + '-' + (++seq);
+    const done = new Promise((res, rej) => { waiters[name] = { resolve: res, reject: rej, onProgress }; });
+    try { await chrome.scripting.executeScript({ target: { tabId }, func: tabFetcher, args: [url, name] }); }
+    catch (e) { delete waiters[name]; throw e; }
+    return done;
+  }
   function fetchViaTab(url, onProgress) {
     return new Promise((resolve, reject) => {
       queue.push(async () => {
-        const name = 'pr-' + Date.now() + '-' + (++seq);
-        const done = new Promise((res, rej) => { waiters[name] = { resolve: res, reject: rej, onProgress }; });
         try {
-          const tabId = await articleTab(url);
-          await chrome.scripting.executeScript({ target: { tabId }, func: tabFetcher, args: [url, name] });
+          const t = await articleTabIfOpen(url);
+          if (t) { resolve(await viaTab(t, url, onProgress)); return; }
+          if (!frameDead) {
+            try { resolve(await viaFrame(url, onProgress)); return; } catch (e) { frameDead = true; /* fall through to a window */ }
+          }
+          const h = await helperWindowTab();
+          const blob = await viaTab(h, url, onProgress);
           touchHelper();
-        } catch (e) {
-          delete waiters[name];
-          reject(new Error('could not reach the publisher page (' + e.message + ')'));
-          return;
-        }
-        try { resolve(await done); } catch (e) { reject(e); }
+          resolve(blob);
+        } catch (e) { reject(new Error('could not reach the publisher page (' + e.message + ')')); }
       });
       pump();
     });

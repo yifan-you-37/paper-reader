@@ -1,4 +1,4 @@
-const DEFAULTS = { theme: 'system', autoOpen: false, autoAggregator: true, autoZip: false };
+const DEFAULTS = { theme: 'system', autoOpen: false, autoOpenMode: 'replace', autoAggregator: true, autoZip: false };
 const settings = () => chrome.storage.sync.get(DEFAULTS);
 const S = chrome.storage.session;
 const norm = u => { try { const x = new URL(u); x.hash = ''; return x.href; } catch (e) { return u; } };
@@ -47,7 +47,7 @@ async function onArticlePage(tab) {
     if (isAggregator(tab.url)) return;                                   // still on the way
     await S.remove(pk);
     const s = await settings();
-    await openViewer(tab, pending.how === 'auto' || s.autoOpen ? 'replace' : 'newtab');
+    await openViewer(tab, pending.how === 'auto' || s.autoOpen ? s.autoOpenMode : 'newtab');
     return;
   }
   const s = await settings();
@@ -61,7 +61,7 @@ async function onArticlePage(tab) {
     if (doi) await goToPublisher(id, doi, 'auto');
     return;
   }
-  await openViewer(tab, 'replace');
+  await openViewer(tab, s.autoOpenMode);
 }
 
 // ---------- PubMed / ResearchGate / … → publisher ----------
