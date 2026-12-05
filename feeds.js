@@ -20,6 +20,8 @@
     showMemory: true,
     sort: 'new',
     unreadOnly: false,
+    showUnreadCounts: true,    // unread numbers next to the feeds (and in the tab title)
+    showArchiveCount: true,    // how many articles are in Archive
   };
   const O = Object.assign({}, OPTS);
   const LIMITS = { keepLoaded: [1, 10], prefetch: [0, 6], parallel: [1, 4], snapshots: [10, 200], keepUnread: [0, 2000], keepDays: [1, 365], refreshMin: [5, 240] };
@@ -27,6 +29,7 @@
   // sources: what you entered (feed addresses, or feed directories like robofeed's feeds.json / an OPML file);
   // feedUrls: the feeds they come to. dirs: the directories' last copy.
   let sources = [], dirs = {}, feedUrls = [], feeds = {}, current = 'all', list = [], selId = null, query = '';
+  let feedOrder = [];   // your order of the feeds (drag them in the left column); feeds not in it follow in list order
   let readIds = {}, archived = {}, starred = {}, feedNames = {};   // feedNames: url → your own name for it      // id → time; archived/starred also keep a copy of the article
   const keyOf = id => { let h = 5381; for (let i = 0; i < id.length; i++) h = (h * 33 ^ id.charCodeAt(i)) >>> 0; return 'f' + h.toString(36) + id.length.toString(36); };
 
@@ -81,7 +84,8 @@
   function expand() {                                          // sources → the feeds to show, in order, no repeats
     const out = [];
     for (const src of sources) for (const u of (dirs[src] ? dirs[src].feeds.map(f => f.url) : [src])) if (!out.includes(u)) out.push(u);
-    feedUrls = out;
+    const pos = u => { const i = feedOrder.indexOf(u); return i < 0 ? Infinity : i; };
+    feedUrls = out.map((u, i) => [u, i]).sort((a, b) => (pos(a[0]) - pos(b[0])) || (a[1] - b[1])).map(x => x[0]);
   }
   const metaOf = url => { for (const src of sources) { const f = dirs[src] && dirs[src].feeds.find(x => x.url === url); if (f) return f; } return null; };
   async function refreshDirs() {
@@ -201,7 +205,7 @@
     const fl = byId('flist'); fl.textContent = '';
     const row = (id, name, n, err, cls) => {
       const r = $('div', 'feed' + (current === id ? ' sel' : '') + (err ? ' err' : '') + (cls ? ' ' + cls : ''));
-      r.append($('span', 'nm', name), $('span', 'ct', err ? '!' : n ? String(n) : ''));
+      r.append($('span', 'nm', name), $('span', 'ct', err ? '!' : n ? String(n) : ''));   // n = null: no count
       if (err) r.title = 'Could not load: ' + err;
       r.dataset.u = id;
       r.onclick = e => {
@@ -217,12 +221,14 @@
     };
     const unread = url => feedItems(url).filter(x => !isRead(x.id)).length;
     const total = feedUrls.reduce((a, u) => a + unread(u), 0);
-    row('all', 'All articles', total);
+    const uc = n => O.showUnreadCounts ? n : null;
+    row('all', 'All articles', uc(total));
     row('starred', '★ Starred', Object.keys(starred).length, '', 'special');
-    row('archive', 'Archive', Object.keys(archived).length, '', 'special');
+    row('archive', 'Archive', O.showArchiveCount ? Object.keys(archived).length : null, '', 'special');
     fl.append($('div', 'fsep'));
     for (const u of feedUrls) {
-      row(u, shortName(u), unread(u), (feeds[u] || {}).error);
+      row(u, shortName(u), uc(unread(u)), (feeds[u] || {}).error);
+      dragRow(fl.lastChild, u);
       const r = fl.lastChild, pen = $('a', 'pen', '✎'), m = metaOf(u);
       if (m && m.description) {
         const d = $('div', 'fdesc', m.description); r.classList.add('hasdesc'); r.append(d);
@@ -232,7 +238,34 @@
       pen.onclick = e => { e.stopPropagation(); renameFeed(u, r); };
       r.insertBefore(pen, r.querySelector('.ct'));
     }
-    document.title = (total ? '(' + total + ') ' : '') + 'Paper Feeds';
+    document.title = (total && O.showUnreadCounts ? '(' + total + ') ' : '') + 'Paper Feeds';
+  }
+
+  // ---------- reordering feeds: drag a feed up or down in the left column ----------
+  let dragging = null;
+  function dragRow(r, url) {
+    r.draggable = true;
+    r.ondragstart = e => { dragging = url; r.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', url); };
+    r.ondragend = () => { dragging = null; byId('flist').querySelectorAll('.dragging,.drop-above,.drop-below').forEach(x => x.classList.remove('dragging', 'drop-above', 'drop-below')); };
+    r.ondragover = e => {
+      if (!dragging || dragging === url) return;
+      e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+      const below = e.offsetY > r.offsetHeight / 2;
+      r.classList.toggle('drop-below', below); r.classList.toggle('drop-above', !below);
+    };
+    r.ondragleave = () => r.classList.remove('drop-above', 'drop-below');
+    r.ondrop = e => {
+      e.preventDefault();
+      if (!dragging || dragging === url) return;
+      const below = r.classList.contains('drop-below');
+      moveFeed(dragging, url, below);
+    };
+  }
+  function moveFeed(from, to, after) {
+    const order = feedUrls.filter(u => u !== from);
+    order.splice(order.indexOf(to) + (after ? 1 : 0), 0, from);
+    feedOrder = order; L.set({ feedOrder });
+    expand(); renderFeeds();
   }
 
   // ---------- middle column ----------
@@ -623,6 +656,8 @@
     const f = byId('optForm');
     for (const k in LIMITS) { const i = f.elements[k]; i.min = LIMITS[k][0]; i.max = LIMITS[k][1]; i.value = O[k]; }
     f.elements.autoRead.checked = O.autoRead; f.elements.showMemory.checked = O.showMemory;
+    f.elements.showUnreadCounts.checked = O.showUnreadCounts; f.elements.showArchiveCount.checked = O.showArchiveCount;
+    byId('resetOrder').hidden = !feedOrder.length;
     byId('optDlg').showModal();
   }
   byId('optDlg').addEventListener('close', () => {
@@ -630,12 +665,18 @@
     const f = byId('optForm');
     for (const k in LIMITS) { const v = Math.round(+f.elements[k].value); if (!isNaN(v)) O[k] = Math.max(LIMITS[k][0], Math.min(LIMITS[k][1], v)); }
     O.autoRead = f.elements.autoRead.checked; O.showMemory = f.elements.showMemory.checked;
-    saveOpts(); applyOpts(); trimSlots(); pump();
+    O.showUnreadCounts = f.elements.showUnreadCounts.checked; O.showArchiveCount = f.elements.showArchiveCount.checked;
+    saveOpts(); applyOpts(); trimSlots(); pump(); renderFeeds();
   });
   byId('optDefaults').onclick = () => {
     const f = byId('optForm');
     for (const k in LIMITS) f.elements[k].value = OPTS[k];
     f.elements.autoRead.checked = OPTS.autoRead; f.elements.showMemory.checked = OPTS.showMemory;
+    f.elements.showUnreadCounts.checked = OPTS.showUnreadCounts; f.elements.showArchiveCount.checked = OPTS.showArchiveCount;
+  };
+  byId('resetOrder').onclick = () => {
+    feedOrder = []; L.set({ feedOrder }); expand(); renderFeeds();
+    byId('resetOrder').hidden = true; flash('Feeds are back in the order of your feed list.');
   };
   byId('chromeSettings').onclick = () => chrome.runtime.openOptionsPage();
   let refreshTimer = null;
@@ -680,8 +721,8 @@
 
   // ---------- start ----------
   (async () => {
-    const st = await L.get({ feedUrls: DEFAULT_FEEDS, readIds: {}, archived: {}, starred: {}, feedOpts: {}, feedUnreadOnly: null, feedNames: {} });
-    feedNames = st.feedNames; sources = st.feedUrls;
+    const st = await L.get({ feedUrls: DEFAULT_FEEDS, readIds: {}, archived: {}, starred: {}, feedOpts: {}, feedUnreadOnly: null, feedNames: {}, feedOrder: [] });
+    feedNames = st.feedNames; sources = st.feedUrls; feedOrder = st.feedOrder;
     const dc = await L.get(sources.map(u => 'dir:' + u));
     for (const u of sources) if (dc['dir:' + u]) dirs[u] = dc['dir:' + u];
     expand(); readIds = st.readIds; archived = st.archived; starred = st.starred;

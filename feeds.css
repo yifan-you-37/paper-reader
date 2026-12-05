@@ -106,3 +106,9 @@ dialog::backdrop { background: #0006; }
 .feed.hasdesc { flex-wrap: wrap; row-gap: 0; }
 .feed .fdesc { flex-basis: 100%; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; }
 #coldesc { font-size: 12.5px; line-height: 1.4; padding: 0 14px 6px; }
+
+/* reordering feeds by dragging */
+.feed[draggable=true] { user-select: none; }
+.feed.dragging { opacity: .45; }
+.feed.drop-above { box-shadow: inset 0 2px 0 var(--link); }
+.feed.drop-below { box-shadow: inset 0 -2px 0 var(--link); }
