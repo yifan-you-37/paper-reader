@@ -6,7 +6,7 @@ A Chrome extension for reading journal articles. Click the toolbar button on an 
 - authors with their affiliations (numbered), corresponding authors (✉, linked to their email when the page gives it), equal contributions (†) and ORCID links
 - the abstract
 - every figure at full size with its caption (click a figure to open the full-resolution image)
-- the supplementary videos in a grid (shown before the figures), each paused at its halfway frame, with Play all / Pause all / All to middle / All to start. The first **Play all** starts every video from the beginning; after that it plays from wherever each video is.
+- the supplementary videos in a grid (shown before the figures), each paused at its halfway frame, with Play all / Pause all / All to middle / All to start. The first **Play all** starts every video a few seconds in (5 by default, changeable in Settings); after that it plays from wherever each video is.
 - the supplementary documents: PDFs shown inline, Word (.docx) files converted to readable text, zips unpacked in the browser
 
 Shortcut: **Alt+Shift+R**.
@@ -30,7 +30,8 @@ On PubMed, PMC, Europe PMC, ResearchGate, Semantic Scholar and similar sites, cl
 | Science / Science Robotics | supplementary movies, movie zips (one click; they can be 100+ MB), and in-article movies from Science's Cadmore player as direct MP4s |
 | Wiley (Advanced Materials, Advanced Science, …) | videos and Supporting Information .docx |
 | Nature / Nature Communications | supplementary movies, PDFs and source-data zips |
-| Sage (IJRR, Soft Robotics) | streaming videos are fetched as MP4 where possible, otherwise Sage's own player is embedded |
+| Sage (IJRR, Soft Robotics) | streaming videos are fetched as MP4 where possible, otherwise Sage's own player is embedded; supplementary files without a file extension are identified (video, PDF, Word, zip) and shown accordingly |
+| Taylor & Francis (Advanced Robotics, …) | authors with affiliations and corresponding email, figures, supplementary video |
 | IEEE Xplore | opens the Supplemental Items dropdown by itself and loads the multimedia zip |
 
 Other sites that use standard `citation_*` metadata and `<figure>` markup usually work too.

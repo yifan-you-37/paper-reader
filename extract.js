@@ -20,6 +20,11 @@
   const ext = u => { try { const p = new URL(u); const f = p.searchParams.get('file') || p.pathname; const m = f.match(/\.([a-z0-9]{2,5})$/i); return m ? m[1].toLowerCase() : ''; } catch (e) { return ''; } };
   const fileName = u => { try { const p = new URL(u); return dec(p.searchParams.get('file') || p.pathname.split('/').pop()); } catch (e) { return u; } };
 
+  // Cloudflare hides emails as hex; decode them so corresponding-author emails can be read
+  const cfDecode = hex => { try { const k = parseInt(hex.slice(0, 2), 16); let o = ''; for (let i = 2; i < hex.length; i += 2) o += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16) ^ k); return o; } catch (e) { return ''; } };
+  document.querySelectorAll('.__cf_email__[data-cfemail]').forEach(e => { const m = cfDecode(e.getAttribute('data-cfemail')); if (m) e.textContent = m; });
+  document.querySelectorAll('a[href*="/cdn-cgi/l/email-protection#"]').forEach(a => { const m = cfDecode(a.getAttribute('href').split('#')[1] || ''); if (m && /@/.test(m)) a.setAttribute('href', 'mailto:' + m); });
+
   // ---------- metadata ----------
   const metaMap = {};
   document.querySelectorAll('meta[name],meta[property]').forEach(m => {
@@ -103,6 +108,25 @@
       });
     }
   }
+  if (!people.length) {                                                               // Taylor & Francis
+    const seen = new Set();
+    document.querySelectorAll('.entryAuthor').forEach(b => {
+      const a = b.querySelector('a.author');
+      const name = a ? clean(a.textContent) : '';
+      if (!name || seen.has(name)) return;
+      seen.add(name);
+      const ov = b.querySelector('.overlay');
+      let aff = [];
+      if (ov) {
+        const c = ov.cloneNode(true);
+        c.querySelectorAll('.corr-sec, a, img, .heading').forEach(x => x.remove());
+        aff = [affIdx(c.textContent)].filter(i => i >= 0);
+      }
+      const em = b.querySelector('.corr-email a[href^="mailto:"]');
+      const o = b.querySelector('a[href*="orcid.org"]');
+      people.push(person(name, { aff, corr: !!b.closest('.corresponding') || !!em, email: em ? em.getAttribute('href').slice(7) : '', orcid: o ? o.href : '' }));
+    });
+  }
   if (!people.length) {                                                               // Wiley
     const boxes = document.querySelectorAll('.desktop-authors .author-info').length ? document.querySelectorAll('.desktop-authors .author-info') : document.querySelectorAll('.author-info');
     const seen = new Set();
@@ -113,7 +137,8 @@
       seen.add(name);
       const aff = [...b.querySelectorAll('p')].filter(x => !x.matches('.author-name, .author-type') && !/^(Contribution|Search for more|Correspondence|Present address)/i.test(clean(x.textContent))).map(x => affIdx(textOf(x))).filter(i => i >= 0);
       const o = b.querySelector('a[href*="orcid.org"]');
-      people.push(person(name, { aff, corr: /correspond/i.test(clean((b.querySelector('.author-type') || {}).textContent)), orcid: o ? o.href : '' }));
+      const em = b.querySelector('a[href^="mailto:"]');
+      people.push(person(name, { aff, corr: /correspond/i.test(clean((b.querySelector('.author-type') || {}).textContent)), email: em ? em.getAttribute('href').slice(7) : '', orcid: o ? o.href : '' }));
     });
   }
   if (!people.length) {                                                               // generic citation_* tags (Nature and many others)
@@ -170,8 +195,8 @@
   };
   const SUPPCTX = '[id*=suppl i],[class*=suppl i],[id*=supporting i],[class*=supporting i]';
   const figures = [], seenImg = new Set();
-  document.querySelectorAll('figure, div.figure').forEach(f => {
-    if (f.parentElement && f.parentElement.closest('figure, div.figure')) return;
+  document.querySelectorAll('figure, div.figure, div.figureView').forEach(f => {
+    if (f.parentElement && f.parentElement.closest('figure, div.figure, div.figureView')) return;
     if (f.closest(SUPPCTX) && !f.closest('main section[id^=sec], .article-section__content')) { /* allow inline */ }
     const img = f.querySelector('img');
     if (!img) return;
@@ -185,11 +210,12 @@
     src = src.replace(/(media\.springernature\.com)\/(lw|m|w)\d+\//, '$1/full/');
     if (seenImg.has(src)) return;
     seenImg.add(src);
-    let parts = [...f.querySelectorAll('figcaption,.figcaption,[class*=description],[data-test=bottom-caption]')];
+    let parts = [...f.querySelectorAll('figcaption,.figcaption,.short-legend,[class*=description],[data-test=bottom-caption]')];
     parts = parts.filter(p => !parts.some(q => q !== p && q.contains(p)));
     if (!parts.length) { const c = f.querySelector('[class*=caption]'); if (c) parts = [c]; }
     let cap = [...new Set(parts.map(textOf).filter(Boolean))].join(' ');
     if (!cap) cap = clean(img.getAttribute('alt'));
+    if (!cap && f.closest('[class*=bstract], [id*=bstract]')) cap = 'Graphical abstract';
     figures.push({ src, cap });
   });
 
@@ -227,6 +253,9 @@
     if (VIDX.test(e)) {
       seenUrl.add(key);
       videos.push({ url: u, name: fileName(u), label: labelFor(a, ''), size: sizeFor(a) });
+    } else if (!e && /\/suppl_file\/|downloadSupplement/i.test(u) && !isMainPdf(u)) {
+      seenUrl.add(key);
+      docs.push({ url: u, name: fileName(u), label: labelFor(a, fileName(u)), kind: 'file', size: sizeFor(a) });
     } else if (DOCX.test(e) && !isMainPdf(u) && (SUPPURL.test(u) || a.closest(SUPPCTX))) {
       seenUrl.add(key);
       docs.push({ url: u, name: fileName(u), label: labelFor(a, fileName(u)), kind: e, size: sizeFor(a) });

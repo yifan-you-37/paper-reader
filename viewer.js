@@ -8,7 +8,8 @@
   if (!D) { main.append($('p', 'muted', 'This reader tab has expired (Chrome was restarted). Go back to the article and click the Paper Reader button again.')); return; }
 
   document.title = D.title;
-  const SET = await chrome.storage.sync.get({ autoZip: false });
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === 'sync' && ch.playAllStart) SET.playAllStart = ch.playAllStart.newValue; });
+  const SET = await chrome.storage.sync.get({ autoZip: false, playAllStart: 5 });
   const MB = n => (n / 1048576).toFixed(1) + ' MB';
   const isVid = n => /\.(mp4|m4v|mov|webm|ogv|mkv|avi|mpe?g|wmv)$/i.test(n);
   const playable = n => /\.(mp4|m4v|mov|webm|ogv)$/i.test(n);
@@ -18,13 +19,19 @@
   // ---------- fetching through the article tab ----------
   // Some sites (e.g. science.org behind Cloudflare) refuse requests that come from the extension.
   // The article tab is allowed, so we ask a small script there to download the file and stream it back.
-  function tabFetcher(url, name) {
+  function tabFetcher(url, name, probe) {
     const port = chrome.runtime.connect({ name });
     (async () => {
       try {
         const r = await fetch(url, { credentials: 'include' });
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const type = r.headers.get('content-type') || '';
+        if (probe) {
+          const rd0 = r.body.getReader(), first = (await rd0.read()).value || new Uint8Array();
+          rd0.cancel().catch(() => { });
+          port.postMessage({ probe: { type, size: +r.headers.get('content-length') || 0, head: Array.from(first.subarray(0, 64)) } });
+          return;
+        }
         if (/text\/html/i.test(type)) throw new Error('the site sent a web page instead of the file (login or bot check)');
         const total = +r.headers.get('content-length') || 0, rd = r.body.getReader();
         let got = 0, buf = [], bl = 0;
@@ -56,6 +63,7 @@
     const parts = [];
     port.onMessage.addListener(m => {
       if (m.err) { delete waiters[port.name]; w.reject(new Error(m.err)); return; }
+      if (m.probe) { delete waiters[port.name]; w.resolve(m.probe); return; }
       if (m.chunk) {
         const bin = atob(m.chunk), u = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
@@ -94,6 +102,7 @@
         port.onMessage.addListener(m => {
           const j = frameJobs[m.id]; if (!j) return;
           if (m.err) { delete frameJobs[m.id]; j.reject(new Error(m.err)); return; }
+          if (m.probe) { delete frameJobs[m.id]; j.resolve(m.probe); return; }
           if (m.chunk) {
             const bin = atob(m.chunk), u = new Uint8Array(bin.length);
             for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
@@ -118,11 +127,11 @@
     return frameP;
   }
   let jobSeq = 0;
-  async function viaFrame(url, onProgress) {
+  async function viaFrame(url, onProgress, probe) {
     const port = await hiddenFrame();
     const id = ++jobSeq;
     const done = new Promise((resolve, reject) => { frameJobs[id] = { resolve, reject, onProgress, parts: [] }; });
-    port.postMessage({ id, url });
+    port.postMessage({ id, url, probe: !!probe });
     const blob = await done;
     clearTimeout(frameTimer);
     frameTimer = setTimeout(() => { if (!Object.keys(frameJobs).length && frameEl) { frameEl.remove(); frameEl = null; frameP = null; } }, 60000);
@@ -161,24 +170,24 @@
     helperTimer = setTimeout(() => { if (helperId && running === 0 && !queue.length) closeHelper(); else touchHelper(); }, 45000);
   }
   addEventListener('pagehide', () => closeHelper());
-  async function viaTab(tabId, url, onProgress) {
+  async function viaTab(tabId, url, onProgress, probe) {
     const name = 'pr-' + Date.now() + '-' + (++seq);
     const done = new Promise((res, rej) => { waiters[name] = { resolve: res, reject: rej, onProgress }; });
-    try { await chrome.scripting.executeScript({ target: { tabId }, func: tabFetcher, args: [url, name] }); }
+    try { await chrome.scripting.executeScript({ target: { tabId }, func: tabFetcher, args: [url, name, !!probe] }); }
     catch (e) { delete waiters[name]; throw e; }
     return done;
   }
-  function fetchViaTab(url, onProgress) {
+  function fetchViaTab(url, onProgress, probe) {
     return new Promise((resolve, reject) => {
       queue.push(async () => {
         try {
           const t = await articleTabIfOpen(url);
-          if (t) { resolve(await viaTab(t, url, onProgress)); return; }
+          if (t) { resolve(await viaTab(t, url, onProgress, probe)); return; }
           if (!frameDead) {
-            try { resolve(await viaFrame(url, onProgress)); return; } catch (e) { frameDead = true; /* fall through to a window */ }
+            try { resolve(await viaFrame(url, onProgress, probe)); return; } catch (e) { frameDead = true; /* fall through to a window */ }
           }
           const h = await helperWindowTab();
-          const blob = await viaTab(h, url, onProgress);
+          const blob = await viaTab(h, url, onProgress, probe);
           touchHelper();
           resolve(blob);
         } catch (e) { reject(new Error('could not reach the publisher page (' + e.message + ')')); }
@@ -329,7 +338,13 @@
   const vidH = section('Videos', 'videos');
   const bar = $('div', 'bar');
   const all = () => [...document.querySelectorAll('#vgrid video')];
-  [['Play all', v => { if (v.dataset.autoMid === '1') { v.dataset.playAll = '1'; v.currentTime = 0; delete v.dataset.playAll; } v.play(); }], ['Pause all', v => v.pause()],
+  [['Play all', v => {
+      if (v.dataset.autoMid === '1') {             // still at the halfway frame we picked: start near the beginning
+        const x = Math.max(0, +SET.playAllStart || 0);
+        v.currentTime = x < v.duration ? x : 0;
+      }
+      v.play();
+    }], ['Pause all', v => v.pause()],
    ['All to middle', v => { if (isFinite(v.duration)) v.currentTime = v.duration / 2; }],
    ['All to start', v => { v.currentTime = 0; }]].forEach(([t, f]) => { const b = $('button', '', t); b.onclick = () => all().forEach(f); bar.append(b); });
   const grid = $('div', 'grid'); grid.id = 'vgrid';
@@ -434,6 +449,34 @@
   }
   D.embeds.forEach(e => e.type === 'brightcove' ? brightcove(e) : /cadmore\.media/.test(e.src) ? cadmore(e) : frameCard(e.src, e.label, e.anchor));
 
+
+  // What is a supplementary file with no extension? Read its first bytes (and the server's content type).
+  async function probeFile(url) {
+    try {
+      const r = await fetch(url, { credentials: 'include' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const type = r.headers.get('content-type') || '';
+      if (/text\/html/i.test(type)) throw new Error('web page');
+      const rd = r.body.getReader(), first = (await rd.read()).value || new Uint8Array();
+      rd.cancel().catch(() => { });
+      return { type, size: +r.headers.get('content-length') || 0, head: Array.from(first.subarray(0, 64)) };
+    } catch (e) { return fetchViaTab(url, null, true); }
+  }
+  function classify(p) {
+    const h = p.head || [], str = String.fromCharCode(...h), t = (p.type || '').toLowerCase();
+    if (/^video\//.test(t) || str.slice(4, 8) === 'ftyp') return { kind: 'video', ext: /quicktime/.test(t) ? 'mov' : 'mp4' };
+    if (/webm/.test(t) || (h[0] === 0x1a && h[1] === 0x45)) return { kind: 'video', ext: 'webm' };
+    if (/avi/.test(t) || (str.startsWith('RIFF') && str.slice(8, 11) === 'AVI')) return { kind: 'video', ext: 'avi' };
+    if (/pdf/.test(t) || str.startsWith('%PDF')) return { kind: 'pdf' };
+    if (/wordprocessingml/.test(t)) return { kind: 'docx' };
+    if (/msword/.test(t) || (h[0] === 0xd0 && h[1] === 0xcf)) return { kind: 'doc' };
+    if (/spreadsheetml|excel/.test(t)) return { kind: 'xlsx' };
+    if (str.startsWith('PK') && /\[Content_Types\]|word\/|xl\/|ppt\/|docProps/.test(str)) return { kind: 'office' };   // Word/Excel/PowerPoint are zips inside
+    if (/zip/.test(t) || str.startsWith('PK')) return { kind: 'zip' };
+    if (/^image\/(png|jpe?g|gif)/.test(t)) return { kind: t.split('/')[1].replace('jpeg', 'jpg') };
+    return { kind: 'other' };
+  }
+
   // ---------- zip support ----------
   async function openZip(d, statusEl, target) {
     statusEl.className = 'status';
@@ -486,24 +529,29 @@
 
   // ---------- supplementary documents ----------
   const docs = D.docs.filter(d => !zipIsMedia(d));
-  section('Supplementary documents (' + docs.length + ')', 'supp');
-  navLink('supp', 'Supplementary (' + docs.length + ')');
-  if (!docs.length) main.append($('p', 'empty', 'No supplementary documents found on this page.'));
+  const suppH = section('', 'supp');
+  let docCount = docs.length;
+  const countDocs = () => { suppH.textContent = 'Supplementary documents (' + docCount + ')'; navLink('supp', 'Supplementary (' + docCount + ')'); };
+  countDocs();
+  const noDocs = $('p', 'empty', 'No supplementary documents found on this page.');
+  if (!docs.length) main.append(noDocs);
   let autoOpened = false;
-  docs.forEach(d => {
+
+  function renderDoc(d, replaceNode) {
     const box = $('div', 'doc'), row = $('div', 'row'), body = $('div', 'body');
     body.hidden = true;
     const nm = $('div', 'name'); nm.append($('div', '', d.label)); if (d.label !== d.name) nm.append($('small', '', d.name));
-    row.append($('span', 'kind ' + d.kind, d.kind), nm);
+    const badge = $('span', 'kind ' + d.kind, d.kind === 'office' ? 'doc' : d.kind);
+    row.append(badge, nm);
     if (d.size) row.append($('span', 'muted', d.size));
-    const viewable = /^(pdf|docx|zip|png|jpe?g|gif|tiff?|txt|csv)$/.test(d.kind);
+    const viewable = /^(pdf|docx|office|zip|png|jpe?g|gif|tiff?|txt|csv)$/.test(d.kind);
     let loaded = false;
     const view = $('button', '', 'View');
     const open = $('a', 'btn', 'Open in tab'); open.href = d.url; open.target = '_blank';
     if (viewable) row.append(view);
     row.append(open);
     box.append(row, body);
-    main.append(box);
+    if (replaceNode) replaceNode.replaceWith(box); else main.append(box);
 
     const show = async () => {
       body.hidden = !body.hidden;
@@ -526,11 +574,33 @@
         }
         const { buf, type } = await fetchBuf(d.url, (g, t) => { st.textContent = progressText('Downloading', g, t); });
         st.textContent = '';
-        if (d.kind === 'pdf') {
+        let kind = d.kind;
+        if (kind === 'office') {                     // a file with no extension that is a Word/Excel/PowerPoint zip
+          let names = [];
+          try { names = zipList(buf).map(z => z.name); } catch (e) { }
+          kind = names.some(n => n.startsWith('word/')) ? 'docx' : names.some(n => n.startsWith('xl/')) ? 'xlsx' : names.some(n => n.startsWith('ppt/')) ? 'pptx' : 'zip';
+          badge.textContent = kind; badge.className = 'kind ' + kind;
+          if (kind !== 'docx') {
+            const ul = $('ul', 'ziplist');
+            if (kind === 'zip') {
+              for (const z of zipList(buf).filter(z => !/\/$/.test(z.name))) {
+                const url = URL.createObjectURL(new Blob([await zipExtract(buf, z)], { type: mime(z.name) }));
+                const li = $('li'); li.append($('span', '', z.name), $('span', 'muted', MB(z.usize)));
+                const a = $('a', 'btn', 'Save'); a.href = url; a.download = z.name.split('/').pop(); li.append(a); ul.append(li);
+              }
+            } else {
+              const li = $('li'); li.append($('span', '', 'This is ' + (kind === 'xlsx' ? 'an Excel spreadsheet' : 'a PowerPoint file') + ' and can\'t be shown here.'));
+              const a = $('a', 'btn', 'Save'); a.href = URL.createObjectURL(new Blob([buf])); a.download = d.name + '.' + kind; li.append(a); ul.append(li);
+            }
+            body.append(ul);
+            return;
+          }
+        }
+        if (kind === 'pdf') {
           const fr = $('iframe', 'pdf');
           fr.src = URL.createObjectURL(new Blob([buf], { type: 'application/pdf' }));
           body.append(fr);
-        } else if (d.kind === 'docx') {
+        } else if (kind === 'docx') {
           st.textContent = 'Converting Word document…';
           const res = await mammoth.convertToHtml({ arrayBuffer: buf });
           st.textContent = 'Shown as converted text. Equations and some layout may be missing; use Open in tab to get the original file.';
@@ -547,7 +617,29 @@
       }
     };
     view.onclick = show;
-    if (!autoOpened && (d.kind === 'pdf' || d.kind === 'docx')) { autoOpened = true; show(); }
+    if (!autoOpened && /^(pdf|docx|office)$/.test(d.kind)) { autoOpened = true; show(); }
+  }
+
+  docs.forEach(d => {
+    if (d.kind !== 'file') { renderDoc(d); return; }
+    // no file extension (e.g. Sage "suppl1-…"): find out what it is first
+    const ph = $('div', 'doc');
+    const row = $('div', 'row'); row.append($('span', 'kind', '…'), $('div', 'name', d.label + ' — checking file type…'));
+    ph.append(row); main.append(ph);
+    probeFile(d.url).then(p => {
+      const c = classify(p);
+      if (!d.size && p.size) d.size = MB(p.size);
+      if (c.kind === 'video') {
+        ph.remove(); docCount--; countDocs();
+        if (!docCount && !main.contains(noDocs)) suppH.after(noDocs);
+        const card = videoCard(d.url, d.label !== d.name ? d.label : '', d.name + '.' + c.ext, d.url);
+        const empty = document.querySelector('#videos + p.empty');
+        if (empty) { empty.remove(); }
+        if (!document.querySelector('.bar') ) grid.before(bar);
+        return card;
+      }
+      renderDoc(Object.assign(d, { kind: c.kind === 'other' ? 'file' : c.kind }), ph);
+    }).catch(() => { renderDoc(d, ph); });
   });
 
 })();
