@@ -303,6 +303,7 @@
   if (D.abstract.length) navLink('abstract', 'Abstract');
   navLink('videos', 'Videos');
   navLink('figures', 'Figures (' + D.figures.length + ')');
+  if ((D.tables || []).length) navLink('tables', 'Tables (' + D.tables.length + ')');
   navLink('supp', 'Supplementary');
   // Original: the publisher's page. Switch to its tab if it is still open; otherwise open it in this tab.
   // fromBack: the browser's Back button brought us here, so a reader opened in its own tab closes itself.
@@ -472,6 +473,62 @@
     }
     main.append(box);
   });
+
+  // ---------- tables ----------
+  // Table markup comes from the publisher's page: rebuild it from a short list of harmless tags and attributes.
+  const T_TAGS = new Set(['TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TH', 'TD', 'CAPTION', 'COLGROUP', 'COL', 'SUP', 'SUB', 'I', 'EM', 'B', 'STRONG', 'BR', 'SPAN', 'P', 'DIV', 'UL', 'OL', 'LI', 'IMG', 'A', 'U', 'SMALL', 'HR']);
+  function safeNodes(html) {
+    const src = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html').body;
+    const copy = n => {
+      if (n.nodeType === 3) return document.createTextNode(n.nodeValue);
+      if (n.nodeType !== 1) return null;
+      if (!T_TAGS.has(n.tagName)) { const f = document.createDocumentFragment(); n.childNodes.forEach(c => { const x = copy(c); if (x) f.append(x); }); return f; }
+      const el = document.createElement(n.tagName.toLowerCase());
+      for (const a of ['colspan', 'rowspan']) { const v = n.getAttribute(a); if (v && /^\d{1,3}$/.test(v)) el.setAttribute(a, v); }
+      const al = n.getAttribute('align'); if (al && /^(left|right|center)$/i.test(al)) el.style.textAlign = al.toLowerCase();
+      if (n.tagName === 'IMG') { const u = n.getAttribute('src') || ''; if (!/^https:\/\//.test(u)) return document.createTextNode(n.getAttribute('alt') || ''); el.src = u; el.alt = n.getAttribute('alt') || ''; el.loading = 'lazy'; }
+      if (n.tagName === 'A') { const h = n.getAttribute('href') || ''; if (/^https?:\/\//.test(h)) { el.href = h; el.target = '_blank'; el.rel = 'noopener'; } }
+      n.childNodes.forEach(c => { const x = copy(c); if (x) el.append(x); });
+      return el;
+    };
+    const f = document.createDocumentFragment();
+    src.childNodes.forEach(c => { const x = copy(c); if (x) f.append(x); });
+    return f;
+  }
+  // Springer / Nature show only a link in the article: the table lives on its own page
+  async function remoteTable(url) {
+    const r = await fetch(url, { credentials: 'include' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+    const box = doc.querySelector('.c-article-table-container, [data-container-section=table], .c-article-section__content table') || doc.querySelector('main') || doc.body;
+    const tbls = [...box.querySelectorAll('table')];
+    if (!tbls.length) throw new Error('no table on that page');
+    const notes = [...doc.querySelectorAll('.c-article-table-footer')].map(n => n.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    return { html: tbls.map(t => t.outerHTML).join(''), notes };
+  }
+  if ((D.tables || []).length) {
+    section('Tables (' + D.tables.length + ')', 'tables');
+    D.tables.forEach(t => {
+      const box = $('div', 'tbl'), c = $('div', 'cap');
+      if (t.label) c.append($('b', '', t.label + ' '));
+      c.append(document.createTextNode(t.cap || ''));
+      box.append(c);
+      const body = $('div', 'tblscroll'), notes = $('div', 'tblnotes');
+      const fill = (html, ns) => { body.textContent = ''; body.append(safeNodes(html)); notes.textContent = ''; (ns || []).forEach(n => notes.append($('p', '', n))); };
+      if (t.html) fill(t.html, t.notes);
+      else if (t.img) { const img = $('img'); img.src = t.img; img.loading = 'lazy'; img.title = 'Open full size'; img.onclick = () => window.open(t.img, '_blank'); body.classList.add('pic'); body.append(img); fill2(); }
+      else if (t.remote) {
+        body.append($('p', 'muted', 'Loading table…'));
+        remoteTable(t.remote).then(r => fill(r.html, r.notes)).catch(e => {
+          body.textContent = ''; const p = $('p', 'muted', 'Could not load this table here (' + e.message + '). ');
+          const a = $('a', '', 'Open it on the publisher\'s site'); a.href = t.remote; a.target = '_blank'; p.append(a); body.append(p);
+        });
+      }
+      function fill2() { (t.notes || []).forEach(n => notes.append($('p', '', n))); }
+      box.append(body, notes);
+      main.append(box);
+    });
+  }
 
   // ---------- videos ----------
   const vidH = section('Videos', 'videos');

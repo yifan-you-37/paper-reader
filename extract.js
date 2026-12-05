@@ -343,6 +343,62 @@
     figures.push({ src, cap });
   });
 
+  // ---------- tables ----------
+  // { label, cap, html (cleaned <table>s), notes: [..], img (a table published as a picture), remote (a page holding the table) }
+  const TBOX = '.table-wrap, .NLM_table-wrap, div.tables, .article-table-content, figure.table, .figure-table-wrapper, div.boxout, .c-article-table, .html-table_wrap, .table-container, .tableContainer, .table-view, div.table[id], section.table[id]';
+  const isHiddenCopy = el => !!el.closest('.table-modal, .reveal-modal, [aria-hidden=true], .fig-modal');
+  const TABLE_KEEP = { TABLE: 1, THEAD: 1, TBODY: 1, TFOOT: 1, TR: 1, TH: 1, TD: 1, CAPTION: 1, COLGROUP: 1, COL: 1, SUP: 1, SUB: 1, I: 1, EM: 1, B: 1, STRONG: 1, BR: 1, SPAN: 1, P: 1, DIV: 1, UL: 1, OL: 1, LI: 1, IMG: 1, A: 1, U: 1, SMALL: 1, HR: 1 };
+  const cleanTable = t => {
+    const c = t.cloneNode(true);
+    c.querySelectorAll('script, style, button, .sr-only, .screen-reader-only, .MathJax_Preview, .MathJax, .MJX_Assistive_MathML, mjx-assistive-mml').forEach(x => x.remove());
+    const walk = el => {
+      for (const ch of [...el.children]) {
+        if (!TABLE_KEEP[ch.tagName]) { ch.replaceWith(...ch.childNodes); continue; }       // unknown tags: keep their text
+        walk(ch);
+      }
+      if (el === c || TABLE_KEEP[el.tagName]) {
+        const keep = {};
+        if (el.tagName === 'TD' || el.tagName === 'TH') { for (const a of ['colspan', 'rowspan']) if (el.getAttribute(a)) keep[a] = el.getAttribute(a); const al = el.getAttribute('align') || el.getAttribute('data-xml-align') || ((el.className || '').toString().match(/align[-_](left|right|center)/) || [])[1]; if (al) keep.align = al; }
+        if (el.tagName === 'IMG') { const u = el.getAttribute('data-src') || el.getAttribute('src') || ''; if (/^data:/.test(u) && !el.getAttribute('data-src')) { el.remove(); return; } keep.src = abs(u); keep.alt = el.getAttribute('alt') || ''; }
+        if (el.tagName === 'A') { const h = el.getAttribute('href') || ''; if (/^(https?:|\/\/)/.test(h) && !/#/.test(h.replace(/^[^#]*/, '')) ) keep.href = abs(h); }
+        for (const a of [...el.attributes]) el.removeAttribute(a.name);
+        for (const k in keep) el.setAttribute(k, keep[k]);
+      }
+    };
+    walk(c);
+    return c.outerHTML;
+  };
+  const tables = [], seenTab = new Set();
+  const capOf = box => {
+    const el = box.querySelector('.table-wrap-title, .captions, header.article-table-caption, figcaption .caption, :scope > .caption, .table-label, [data-test=table-caption], .c-article-table b, figcaption, caption') ||
+      [...box.querySelectorAll('p')].find(p => p.querySelector('b[id$=-label], b') && /^\s*(table|box)\b/i.test(p.textContent));
+    return el ? textOf(el) : '';
+  };
+  document.querySelectorAll(TBOX).forEach(box => {
+    if (box.parentElement && box.parentElement.closest(TBOX)) return;          // the outer box holds it
+    if (isHiddenCopy(box) && !box.closest('.tableWrapper')) return;
+    if (box.closest('nav, header.header, footer, .modal, .tpr, [class*=tpr__], .references, #references, .email-alerts')) return;
+    const tbls = [...box.querySelectorAll('table')].filter(t => !isHiddenCopy(t) || t.closest('.tableWrapper'));
+    let cap = capOf(box);
+    const m = cap.match(/^((?:table|box|tab\.)\s*[A-Z]?\d*[A-Z]?(?:\.\d+)?)\s*[.:—–-]*\s*/i);
+    if (!m && !tbls.some(t => t.querySelector('caption'))) return;            // not a numbered table (layout, peer review list…)
+    const label = m ? clean(m[1]) : '', rest = m ? cap.slice(m[0].length) : cap;
+    const notes = [...box.querySelectorAll('.notes, .table-wrap-foot, [class*=table-foot], .c-article-table-footer, .legend, .tableFooter')].filter(n => !n.parentElement.closest('.notes, .table-wrap-foot, [class*=table-foot]')).map(textOf).filter(Boolean);
+    const remote = box.querySelector('a[href*="/tables/"]');
+    let html = tbls.filter(t => clean(t.textContent).length > 0).map(cleanTable).join('');
+    let img = '';
+    if (!html) {                                                                // the table is a picture (older ASME papers)
+      const im = box.querySelector('img');
+      if (im) img = abs(im.getAttribute('data-src') || im.getAttribute('data-original') || im.getAttribute('src') || '');
+      if (img.startsWith('data:')) img = '';
+    }
+    if (!html && !img && !remote) return;
+    const key = (label + ' ' + rest).toLowerCase().slice(0, 120) || clean(box.textContent).slice(0, 200);
+    if (seenTab.has(key)) return;
+    seenTab.add(key);
+    tables.push({ label, cap: rest, html, notes: [...new Set(notes)], img, remote: !html && !img && remote ? remote.href : '' });
+  });
+
   // ---------- supplementary: links ----------
   const VIDX = /^(mp4|m4v|mov|webm|avi|mkv|mpg|mpeg|wmv|ogv)$/;
   const DOCX = /^(pdf|docx?|xlsx?|csv|pptx?|txt|zip|rar|7z|tif|tiff)$/;
@@ -450,7 +506,7 @@
 
   return {
     pdf,
-    url: location.href, title, authors, people, affs, notes, journal, date, doi, abstract, figures, videos,
+    url: location.href, title, authors, people, affs, notes, journal, date, doi, abstract, figures, tables, videos,
     embeds, docs, extracted: new Date().toISOString()
   };
 })();

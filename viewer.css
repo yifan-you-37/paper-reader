@@ -100,3 +100,18 @@ button:hover, .btn:hover { background: var(--btn-hover); }
 /* the reader inside the right pane */
 html.embed main { padding-top: 18px; }
 html.embed #nav { padding: 8px 20px; }
+
+/* tables */
+.tbl { margin: 0 0 38px; }
+.tbl .cap { margin: 0 0 8px; }
+.tblscroll { overflow: auto; max-height: 80vh; background: var(--panel); border-radius: 4px; box-shadow: 0 0 0 1px var(--line2); }
+.tblscroll.pic { background: var(--figbg); }
+.tblscroll.pic img { display: block; max-width: 100%; margin: 0 auto; cursor: zoom-in; }
+.tblscroll table { border-collapse: collapse; font-size: 13px; line-height: 1.4; min-width: 100%; }
+.tblscroll th, .tblscroll td { padding: 5px 10px; border-bottom: 1px solid var(--line2); vertical-align: top; text-align: left; }
+.tblscroll thead th, .tblscroll thead td { position: sticky; top: 0; background: var(--panel); box-shadow: inset 0 -1px 0 var(--line); font-weight: 600; }
+.tblscroll td img, .tblscroll th img { max-width: 100%; vertical-align: middle; }
+.tblscroll table + table { border-top: 2px solid var(--line); }
+.tblscroll p { margin: 0; }
+.tblnotes { font-size: 12.5px; color: var(--muted, #888); margin-top: 6px; }
+.tblnotes p { margin: 2px 0; }

@@ -7,6 +7,7 @@ A Chrome extension for reading journal articles. Click the toolbar button on an 
 - the abstract
 - every figure at full size with its caption (click a figure to open the full-resolution image)
 - the supplementary videos in a grid (shown before the figures), each paused at its halfway frame, with Play all / Pause all / All to middle / All to start. A **Size** slider with S / M / L / 1 presets sets the tile size (1 = one video per row). It starts at L for up to 4 videos, M for 5–6 and S for more; a size you pick applies to that paper only. The first **Play all** starts every video a few seconds in (5 by default, changeable in Settings); after that it plays from wherever each video is.
+- the tables, as real tables you can scroll and copy from (with their footnotes). Springer and Nature keep each table on its own page, so the reader fetches those; older papers that publish tables as pictures (e.g. ASME) show the picture. Tables that exist only inside the PDF are not extracted.
 - the supplementary documents: PDFs shown inline, Word (.docx) files converted to readable text, zips unpacked in the browser. Zips are looked into before downloading: if they contain videos (whatever the zip is called) they go to the Videos section, and PDFs or Word files inside get their own viewer.
 
 Shortcut: **Alt+Shift+R**.
