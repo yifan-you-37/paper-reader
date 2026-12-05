@@ -39,6 +39,44 @@ const FeedLib = (() => {
   const visibleFeeds = st => allFeeds(st).filter(u => !(st.hiddenFeeds || {})[u]);
   const isZotero = id => /^zotero:/.test(id);
 
+  // ---------- library proxy (EZproxy-style prefix) ----------
+  const PROXY_SKIP = ['arxiv.org', 'biorxiv.org', 'medrxiv.org', 'ncbi.nlm.nih.gov', 'europepmc.org', 'mdpi.com', 'frontiersin.org',
+    'plos.org', 'elifesciences.org', 'peerj.com', 'hindawi.com', 'zenodo.org', 'osf.io', 'github.com', 'researchgate.net',
+    'semanticscholar.org', 'openreview.net', 'proceedings.mlr.press', 'roboticsproceedings.org',
+    '10.48550', '10.1101', '10.3390', '10.3389', '10.1371', '10.7554', '10.7717', '10.5281'];
+  const PROXY_DEFAULTS = { proxyOn: true, proxyPrefix: 'https://libproxy.berkeley.edu/login?qurl=', proxySkip: PROXY_SKIP.join('\n') };
+  const proxyHost = p => { try { return new URL(p.proxyPrefix).hostname; } catch (e) { return ''; } };
+  // the address to open for an article: through the proxy, unless it's off, already proxied, or an open site
+  function proxied(url, p) {
+    if (!p || !p.proxyOn || !p.proxyPrefix || !/^https?:\/\//.test(url || '')) return url;
+    const ph = proxyHost(p); let u; try { u = new URL(url); } catch (e) { return url; }
+    if (ph && (u.hostname === ph || u.hostname.endsWith('.' + ph))) return url;
+    const doi = (/doi\.org\/(10\.\d+)\//.exec(url) || [])[1] || '';
+    for (const raw of String(p.proxySkip || '').split(/[\s,]+/)) {
+      const s = raw.trim().toLowerCase(); if (!s) continue;
+      if (/^10\.\d+$/.test(s) ? doi === s : (u.hostname === s || u.hostname.endsWith('.' + s))) return url;
+    }
+    return p.proxyPrefix + encodeURIComponent(url);
+  }
+  // a page asking you to sign in to the library (the proxy's own login, or the campus sign-in it sends you to)
+  function isSignin(url, p) {
+    let u; try { u = new URL(url); } catch (e) { return false; }
+    const ph = p ? proxyHost(p) : '';
+    return (ph && u.hostname === ph) || /(^|\.)(auth|login|idp|sso|cas|shib|shibboleth|signin)[.-]/i.test(u.hostname) ||
+      /\/(cas\/login|idp\/|saml2?\/|shibboleth|sso\/|login\b)/i.test(u.pathname) && !!ph && !u.hostname.endsWith('.' + ph);
+  }
+  // signed in to the proxy? 'in' | 'out' | 'unknown' — asks the proxy for a tiny file it should serve when signed in
+  async function proxyStatus(p) {
+    if (!p || !p.proxyOn || !p.proxyPrefix) return 'off';
+    try {
+      const r = await fetch(p.proxyPrefix + encodeURIComponent('https://www.nature.com/robots.txt'), { credentials: 'include', cache: 'no-store' });
+      const ph = proxyHost(p), h = new URL(r.url).hostname;
+      if (ph && h.endsWith('.' + ph)) return 'in';
+      if (isSignin(r.url, p)) return 'out';
+      return 'unknown';
+    } catch (e) { return 'unknown'; }
+  }
+
   // ---------- short journal names for article cards ----------
   const SHORT = {
     'science robotics': 'Sci Rob', 'science': 'Science', 'nature': 'Nature', 'science advances': 'Sci Adv',
@@ -276,5 +314,6 @@ const FeedLib = (() => {
   const CONFIG_KEYS = ['feedUrls', 'feedOrder', 'hiddenFeeds', 'feedNames', 'zotero', 'webdav'];
 
   return { looksDir, parseDir, fetchDir, allFeeds, visibleFeeds, isZotero, checkKey, collections, descendants, shortJournal,
+    PROXY_DEFAULTS, proxied, isSignin, proxyStatus, proxyHost,
     zoteroFeed, WEBDAV, testWebDav, storedFile, loadState, CONFIG_KEYS };
 })();

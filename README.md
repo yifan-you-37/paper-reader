@@ -115,3 +115,13 @@ Nothing is saved to your disk unless you click a download or Save link. Videos, 
 - `feedlib.js` is shared by both: feed lists, feed order, Zotero collections (Zotero web API) and your stored PDFs (WebDAV).
 - `zip.js` is a small zip reader used to unpack movie zips and Zotero's stored files in the browser.
 - `mammoth.browser.min.js` is [mammoth.js](https://github.com/mwilliamson/mammoth.js) 1.13.0, used to convert .docx files (BSD 2-Clause, see `THIRD_PARTY_NOTICES.md`).
+
+## Library proxy
+
+Settings → **Library proxy** (on by default, Berkeley's prefix `https://libproxy.berkeley.edu/login?qurl=`). Articles opened from Paper Feeds, the publisher button and the background reads go through the prefix, so they open with your library access; open-access sites and DOI prefixes in the "don't use the proxy for" list (arXiv, PMC, MDPI, Frontiers, PLOS, …) open directly. You can change the prefix for another library's EZproxy.
+
+Sign-in is never done for you and never happens out of sight. When Paper Feeds opens it checks whether you're signed in to the proxy; if not, or if a background read lands on the sign-in page, reads pause, a red **Library sign-in needed** banner appears (and a red **!** on the toolbar icon), and **Sign in** opens the sign-in page in a normal tab. Once you're through, that tab closes, you're back in Paper Feeds, and the waiting articles are read.
+
+## Background reading
+
+Paper Feeds reads articles in an invisible frame first. Only when that can't work (bot checks, sites that refuse frames, pages that need your sign-in cookies) does it use a background tab; those tabs sit in one collapsed **Paper Reader** group at the far right of the tab bar and close when they're done.

@@ -119,3 +119,12 @@ dialog::backdrop { background: #0006; }
 /* Zotero collections in the left column */
 .feed.zot .nm::before { content: 'Z'; display: inline-block; width: 14px; height: 14px; margin-right: 7px; border-radius: 3px; background: #cc2936; color: #fff; font: 700 10px/14px system-ui, sans-serif; text-align: center; vertical-align: 1px; }
 .slot iframe.snapshot { background: #fff; }
+
+/* library sign-in banner */
+#libbar { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 50; display: flex; gap: 10px; align-items: center;
+  background: #c0392b; color: #fff; padding: 8px 10px 8px 14px; border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.25); font-size: 13.5px; }
+#libbar button { font: inherit; border: 0; border-radius: 5px; padding: 4px 10px; cursor: pointer; }
+#libbar .go { background: #fff; color: #c0392b; font-weight: 600; }
+#libbar .x { background: transparent; color: #fff; opacity: .8; }
+#libbar.min { top: auto; bottom: 12px; left: auto; right: 12px; transform: none; padding: 5px 8px 5px 12px; }
+#libbar.min .x { display: none; }

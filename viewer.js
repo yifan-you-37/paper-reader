@@ -192,9 +192,13 @@
   function intoReaderGroup(tabId, windowId) {
     const run = groupLock.then(async () => {
       const found = (await chrome.tabGroups.query({ windowId, title: 'Paper Reader' }))[0];
-      if (found) { await chrome.tabs.group({ groupId: found.id, tabIds: [tabId] }); return found.id; }
-      const g = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
-      await chrome.tabGroups.update(g, { title: 'Paper Reader', color: 'grey', collapsed: true });
+      let g;
+      if (found) { g = found.id; await chrome.tabs.group({ groupId: g, tabIds: [tabId] }); }
+      else {
+        g = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
+        await chrome.tabGroups.update(g, { title: 'Paper Reader', color: 'grey', collapsed: true });
+      }
+      try { await chrome.tabGroups.move(g, { index: -1 }); } catch (e) { }   // keep it at the far right, away from your tabs
       return g;
     });
     groupLock = run.catch(() => {});
@@ -212,7 +216,7 @@
     if (!helperP) helperP = (async () => {
       // a background tab, tucked into a collapsed "Paper Reader" group, so no window pops up
       const me = await chrome.tabs.getCurrent();
-      const tabId = (await chrome.tabs.create({ url: D.url, active: false, windowId: me.windowId, index: me.index + 1 })).id;
+      const tabId = (await chrome.tabs.create({ url: D.url, active: false, windowId: me.windowId, index: 9999 })).id;   // far right
       try { await intoReaderGroup(tabId, me.windowId); } catch (e) { }
       helperId = tabId;
       await chrome.storage.session.set({ ['helper:' + tabId]: 1 });     // so auto-open leaves it alone

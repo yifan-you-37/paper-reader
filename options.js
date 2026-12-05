@@ -24,3 +24,13 @@ chrome.storage.sync.get(DEFAULTS).then(s => {
   zip.checked = s.autoZip;
   zip.onchange = () => { chrome.storage.sync.set({ autoZip: zip.checked }).then(flash); };
 });
+
+// library proxy
+chrome.storage.sync.get(FeedLib.PROXY_DEFAULTS).then(p => {
+  const on = document.getElementById('proxyOn'), pre = document.getElementById('proxyPrefix'), skip = document.getElementById('proxySkip');
+  on.checked = p.proxyOn; pre.value = p.proxyPrefix; skip.value = p.proxySkip;
+  on.onchange = () => chrome.storage.sync.set({ proxyOn: on.checked }).then(flash);
+  pre.onchange = () => { pre.value = pre.value.trim(); chrome.storage.sync.set({ proxyPrefix: pre.value }).then(flash); };
+  skip.onchange = () => chrome.storage.sync.set({ proxySkip: skip.value.trim() }).then(flash);
+  document.getElementById('proxySkipReset').onclick = () => { skip.value = FeedLib.PROXY_DEFAULTS.proxySkip; chrome.storage.sync.set({ proxySkip: skip.value }).then(flash); };
+});

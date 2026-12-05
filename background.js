@@ -1,5 +1,16 @@
 const DEFAULTS = { theme: 'system', autoOpen: false, autoOpenMode: 'replace', autoAggregator: true, autoZip: false, playAllStart: 5 };
 const settings = () => chrome.storage.sync.get(DEFAULTS);
+const PROXY_DEFAULTS = { proxyOn: true, proxyPrefix: 'https://libproxy.berkeley.edu/login?qurl=' };
+let proxyCache = null;
+const proxySettings = async () => proxyCache || (proxyCache = await chrome.storage.sync.get(PROXY_DEFAULTS));
+chrome.storage.onChanged.addListener((ch, area) => { if (area === 'sync' && (ch.proxyOn || ch.proxyPrefix)) proxyCache = null; });
+// the library proxy's sign-in page, or the campus sign-in it sends you to (same test as FeedLib.isSignin)
+function isSignin(url, p) {
+  let u, ph = ''; try { u = new URL(url); ph = new URL(p.proxyPrefix).hostname; } catch (e) { return false; }
+  return (ph && u.hostname === ph) || /(^|\.)(auth|login|idp|sso|cas|shib|shibboleth|signin)[.-]/i.test(u.hostname) ||
+    /\/(cas\/login|idp\/|saml2?\/|shibboleth|sso\/|login\b)/i.test(u.pathname) && !!ph && !u.hostname.endsWith('.' + ph);
+}
+const isProxied = (url, p) => { try { const ph = new URL(p.proxyPrefix).hostname; return new URL(url).hostname.endsWith('.' + ph); } catch (e) { return false; } };
 const S = chrome.storage.session;
 const norm = u => { try { const x = new URL(u); x.hash = ''; return x.href; } catch (e) { return u; } };
 
@@ -227,9 +238,13 @@ let groupLock = Promise.resolve();
 function intoReaderGroup(tabId, windowId) {
   const run = groupLock.then(async () => {
     const found = (await chrome.tabGroups.query({ windowId, title: 'Paper Reader' }))[0];
-    if (found) { await chrome.tabs.group({ groupId: found.id, tabIds: [tabId] }); return found.id; }
-    const g = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
-    await chrome.tabGroups.update(g, { title: 'Paper Reader', color: 'grey', collapsed: true });
+    let g;
+    if (found) { g = found.id; await chrome.tabs.group({ groupId: g, tabIds: [tabId] }); }
+    else {
+      g = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
+      await chrome.tabGroups.update(g, { title: 'Paper Reader', color: 'grey', collapsed: true });
+    }
+    try { await chrome.tabGroups.move(g, { index: -1 }); } catch (e) { }   // keep it at the far right, away from your tabs
     return g;
   });
   groupLock = run.catch(() => {});
@@ -240,6 +255,8 @@ const LOADER_MAX = 2;            // pages loading at once
 chrome.runtime.onMessage.addListener((msg, sender) => {
   if (!msg) return;
   if (msg.type === 'feed-load') feedLoad(msg.url, msg.key, msg.front, sender.tab && sender.tab.windowId);
+  if (msg.type === 'proxy-signin') openSignin(msg.url, sender.tab && sender.tab.id);
+  if (msg.type === 'proxy-ok') signedIn();
 });
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg && msg.type === 'feed-embeds' && sender.tab) { allowEmbeds(sender.tab.id, msg.url).then(() => reply(true)); return true; }
@@ -255,18 +272,61 @@ function feedLoad(url, key, front, windowId) {
   pumpLoader();
 }
 async function loaderTab(url, windowId) {
-  const t = await chrome.tabs.create(Object.assign({ url, active: false }, windowId ? { windowId } : {}));
+  const t = await chrome.tabs.create(Object.assign({ url, active: false, index: 9999 }, windowId ? { windowId } : {}));   // far right
   try { await intoReaderGroup(t.id, t.windowId); } catch (e) { }        // tuck it into the collapsed group, out of sight
   return t.id;
 }
+// ---- library sign-in: reads that land on the sign-in page wait here until you've signed in ----
+const signin = { paused: [], tab: null };
+S.get('proxySignin').then(v => { if (v.proxySignin) signin.paused = v.proxySignin.jobs || []; }).catch(() => { });   // the worker may have restarted
+async function needSignin(job) {
+  if (!signin.paused.some(j => j.key === job.key)) signin.paused.push(job);
+  const cur = (await S.get('proxySignin')).proxySignin;
+  await S.set({ proxySignin: { since: (cur && cur.since) || Date.now(), n: signin.paused.length, url: (cur && cur.url) || job.url, jobs: signin.paused } });
+  chrome.action.setBadgeBackgroundColor({ color: '#c0392b' }).catch(() => { });
+  chrome.action.setBadgeText({ text: '!' }).catch(() => { });
+  chrome.action.setTitle({ title: 'Library sign-in needed: open Paper Feeds to sign in' }).catch(() => { });
+}
+async function signedIn() {
+  const had = (await S.get('proxySignin')).proxySignin;
+  if (!had && !signin.paused.length) return;
+  if (had && had.jobs) for (const j of had.jobs) if (!signin.paused.some(x => x.key === j.key)) signin.paused.push(j);
+  await S.remove('proxySignin');
+  chrome.action.setBadgeText({ text: '' }).catch(() => { });
+  chrome.action.setTitle({ title: 'Open this article in Paper Reader' }).catch(() => { });
+  const again = signin.paused.splice(0);
+  for (const j of again) feedLoad(j.url, j.key, true, j.windowId);
+}
+// Paper Feeds' "Sign in" button: a normal tab you can see, on the proxy's sign-in page
+async function openSignin(url, fromTab) {
+  const p = await proxySettings();
+  const t = await chrome.tabs.create({ url: url || (p.proxyPrefix + encodeURIComponent('https://www.nature.com/robots.txt')), active: true });
+  signin.tab = { id: t.id, back: fromTab };
+}
+chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
+  if (!info.url && info.status !== 'complete') return;
+  const url = info.url || tab.url || '';
+  const p = await proxySettings();
+  if (!p.proxyOn || !isProxied(url, p)) return;                  // any page through the proxy: you're signed in
+  const mine = signin.tab && signin.tab.id === tabId ? signin.tab : null;
+  await signedIn();
+  if (mine) {                                                     // the sign-in tab did its job: back to Paper Feeds
+    signin.tab = null;
+    if (mine.back) chrome.tabs.update(mine.back, { active: true }).catch(() => { });
+    chrome.tabs.remove(tabId).catch(() => { });
+  }
+});
 function pumpLoader() {
+  if (signin.paused.length) return;                              // wait for the library sign-in
   while (loader.running.size < LOADER_MAX && loader.queue.length) {
     const job = loader.queue.shift();
     loader.running.set(job.key, job);
     runFeedJob(job).finally(() => { loader.running.delete(job.key); pumpLoader(); });
   }
 }
-async function runFeedJob({ url, key, windowId }) {
+async function runFeedJob(job) {
+  const { url, key, windowId } = job;
+  const p = await proxySettings();
   const base = (await S.get(key))[key] || {};
   const put = v => S.set({ [key]: Object.assign({}, base, { error: null }, v) });
   let tabId = null;
@@ -274,8 +334,15 @@ async function runFeedJob({ url, key, windowId }) {
     await put({ pending: true, step: 'tab' });
     tabId = await loaderTab(url, windowId);
     await S.set({ ['helper:' + tabId]: 1 });                 // auto-open leaves it alone
+    let signinAt = 0;
     for (let i = 0; i < 160; i++) {                          // doi.org redirects, then bot checks: wait for the real page
       const t = await chrome.tabs.get(tabId);
+      if (p.proxyOn && isSignin(t.url || '', p)) {           // the library wants you to sign in: don't wait it out
+        signinAt = signinAt || Date.now();
+        if (Date.now() - signinAt > 1500) { await put({ pending: true, step: 'signin' }); await needSignin(job); return; }
+        await sleep(250); continue;
+      }
+      signinAt = 0;
       // the real page has arrived (past doi.org and any bot check); extractFrom then waits for its text, not for every ad
       if (/^https?:/.test(t.url || '') && !/\/\/(dx\.)?doi\.org\//.test(t.url) && !/just a moment|attention required|checking your browser|verify you are human/i.test(t.title || '') && (t.status === 'complete' || i > 4)) break;
       await sleep(250);

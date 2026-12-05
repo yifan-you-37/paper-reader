@@ -307,7 +307,7 @@
     let host = ''; try { host = new URL(it.pub).hostname.replace(/^www\./, ''); } catch (e) { }
     const sub = $('div', 'sub', [shortName(it.feed), it.date ? new Date(it.date).toLocaleDateString() : ''].filter(Boolean).join(' · '));
     const h = $('h1', '', it.title);
-    const pubA = $('a', '', 'Publisher\'s page ↗'); pubA.href = it.pub; pubA.target = '_blank';
+    const pubA = $('a', '', 'Publisher\'s page ↗'); pubA.href = viaProxy(it.pub); pubA.target = '_blank';
     inner.append(sub, h);
     if (it.authors) inner.append($('div', 'authors', it.authors));
     inner.append($('p', 'sub', '').appendChild(pubA).parentNode);
@@ -316,7 +316,7 @@
     slot.el.append(bar, pv);
     slot.bar = bar; slot.pv = pv;
   }
-  const STEP = { page: 'Waiting for the publisher\'s page to load…', finishing: 'Publisher\'s page is up, letting it finish…', reading: 'Reading figures, videos and supplements…', tab: 'This publisher doesn\'t open invisibly; reading it in a background tab…' };
+  const STEP = { page: 'Waiting for the publisher\'s page to load…', finishing: 'Publisher\'s page is up, letting it finish…', reading: 'Reading figures, videos and supplements…', signin: 'Waiting for you to sign in to the library…', tab: 'This publisher doesn\'t open invisibly; reading it in a background tab…' };
   function showFull(slot, data) {
     if (slot.frame) return;
     chrome.runtime.sendMessage({ type: 'feed-embeds', url: data.url });
@@ -373,8 +373,42 @@
     if (cur && !cur.pending && !cur.error) return cur;
     if (cur && cur.pending && !front) return null;           // already on its way
     await S.set({ [key]: { pending: true, step: 'page', title: it.title, url: it.pub } });
-    enqueue(it.pub, key, !!front);
+    enqueue(viaProxy(it.pub), key, !!front);
     return null;
+  }
+
+  // ---------- library proxy ----------
+  let P = Object.assign({}, FeedLib.PROXY_DEFAULTS), signinWait = false;
+  const viaProxy = url => FeedLib.proxied(url, P);
+  const unproxy = url => { const pre = P.proxyPrefix || ''; if (pre && url && url.startsWith(pre)) { try { return decodeURIComponent(url.slice(pre.length)); } catch (e) { } } return url; };
+  chrome.storage.sync.get(FeedLib.PROXY_DEFAULTS).then(p => { P = p; checkProxy(); });
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area === 'sync' && ['proxyOn', 'proxyPrefix', 'proxySkip'].some(k => ch[k])) chrome.storage.sync.get(FeedLib.PROXY_DEFAULTS).then(p => { P = p; checkProxy(); });
+    if (area === 'session' && ch.proxySignin) showSignin(ch.proxySignin.newValue);
+  });
+  S.get('proxySignin').then(v => showSignin(v.proxySignin));
+  // before reading anything in the background: are you signed in to the proxy?
+  async function checkProxy() {
+    if (!P.proxyOn) { showSignin(null); return; }
+    const st = await FeedLib.proxyStatus(P);
+    if (st === 'out') { const cur = (await S.get('proxySignin')).proxySignin; if (!cur) await S.set({ proxySignin: { since: Date.now(), n: 0, url: '', jobs: [] } }); }
+    else if (st === 'in') chrome.runtime.sendMessage({ type: 'proxy-ok' }).catch(() => { });
+  }
+  function showSignin(v) {
+    signinWait = !!v;
+    let bar = byId('libbar');
+    if (!v) { if (bar) bar.remove(); pump(); return; }
+    if (!bar) {
+      bar = $('div'); bar.id = 'libbar';
+      const msg = $('span', 'msg'), go = $('button', 'go', 'Sign in'), x = $('button', 'x', 'Hide');
+      go.onclick = () => chrome.runtime.sendMessage({ type: 'proxy-signin', url: (bar.v && bar.v.url) || '' });
+      x.onclick = () => bar.classList.add('min');
+      bar.append(msg, go, x);
+      document.body.append(bar);
+    }
+    bar.v = v; bar.classList.remove('min');
+    const waiting = (v.n || 0) + jobs.length;
+    bar.querySelector('.msg').textContent = 'Library sign-in needed' + (waiting ? ': ' + waiting + ' article' + (waiting === 1 ? ' is' : 's are') + ' waiting to be read.' : '. Background reads are paused until you sign in.');
   }
 
   // ---------- reading publisher pages, out of sight ----------
@@ -395,6 +429,7 @@
     pump();
   }
   function pump() {
+    if (signinWait) return;                                  // signed out of the library: wait (see the banner)
     while (running.size < O.parallel && jobs.length) {
       const job = jobs.shift();
       running.add(job.key);
@@ -402,10 +437,10 @@
     }
   }
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const thin = d => !d || !d.title || !(d.figures.length || d.videos.length || (d.docs || []).length || (d.embeds || []).length);
+  const thin = d => !d || !d.title || !(d.figures.length || (d.tables || []).length || d.videos.length || (d.docs || []).length || (d.embeds || []).length);
   // Publishers whose pages don't open in a frame (bot checks) are remembered, by DOI prefix or site,
   // so their next articles go straight to a background tab instead of waiting for the frame to fail.
-  const siteOf = url => { const m = /doi\.org\/(10\.\d+)\//.exec(url); if (m) return m[1]; try { return new URL(url).hostname; } catch (e) { return url; } };
+  const siteOf = url => { url = unproxy(url); const m = /doi\.org\/(10\.\d+)\//.exec(url); if (m) return m[1]; try { return new URL(url).hostname; } catch (e) { return url; } };
   const BLOCK_DAYS = 14;
   async function viaTab(url, key, front, why) {
     const b = (await S.get(key))[key] || {};
@@ -436,7 +471,7 @@
     try {
       await put({ pending: true, step: 'page' });
       const t0 = Date.now();
-      let frameId = null, usable = 0, challengeAt = 0;
+      let frameId = null, usable = 0, challengeAt = 0, signinAt = 0;
       for (;;) {
         await sleep(250);
         const st = frameInfo[name], el = Date.now() - t0;
@@ -448,6 +483,12 @@
           continue;
         }
         challengeAt = 0;
+        if (P.proxyOn && FeedLib.isSignin(st.url, P)) {                                // the proxy's sign-in (or a redirect through it)
+          signinAt = signinAt || Date.now();
+          if (Date.now() - signinAt > 2500) { why = 'signin'; break; }                // the tab decides whether you're signed out
+          continue;
+        }
+        signinAt = 0;
         if (/\/\/(dx\.)?doi\.org\//.test(st.url)) { if (el > 12000) { why = 'no-response'; break; } continue; }
         // The page's text is there once it stops "loading"; don't wait for every ad and image to finish
         if (st.rs !== 'loading') { if (++usable === 1) await put({ pending: true, step: 'finishing' }); if (usable >= 6) break; }
@@ -568,7 +609,7 @@
   byId('aRead').onclick = () => { const it = selItem(); if (it) setRead(it.id, !isRead(it.id)); };
   byId('aStar').onclick = () => { const it = selItem(); if (it) setStar(it, !starred[it.id]); };
   byId('aArch').onclick = () => { const it = selItem(); if (it) setArchived(it, !archived[it.id]); };
-  byId('aPub').onclick = () => { const it = selItem(); if (it) openPlain(it.pub); };
+  byId('aPub').onclick = () => { const it = selItem(); if (it) openPlain(viaProxy(it.pub)); };
   byId('aTab').onclick = () => openReaderTab();
   byId('aPdf').onclick = () => openMyPdf();
   async function openMyPdf() {
@@ -596,7 +637,7 @@
       const nk = 'a' + Date.now() + '-feed';
       await S.set({ [nk]: v });
       chrome.tabs.create({ url: chrome.runtime.getURL('viewer.html?k=' + nk) });
-    } else chrome.tabs.create({ url: it.pub });
+    } else chrome.tabs.create({ url: viaProxy(it.pub) });
   }
 
   // ---------- keys ----------
@@ -613,7 +654,7 @@
     else if (k === 'm' && it) setRead(it.id, !isRead(it.id));
     else if (k === 's' && it) setStar(it, !starred[it.id]);
     else if (k === 'e' && it) setArchived(it, !archived[it.id]);
-    else if (k === 'o' && it) openPlain(it.pub, !shift);
+    else if (k === 'o' && it) openPlain(viaProxy(it.pub), !shift);
     else if (k === 'v' && it) openReaderTab();
     else if (k === 'f' && it && it.zotero && it.zotero.att) openMyPdf();
     else if (k === 'r') refresh();

@@ -30,6 +30,15 @@
   </fieldset>
 
   <fieldset>
+    <legend>Library proxy</legend>
+    <label><input type="checkbox" id="proxyOn"><span>Open paywalled articles through the library proxy
+      <small>Articles from Paper Feeds, the publisher button and the background reads go through this prefix, so they open with your library access. You sign in once per browser session; if a read needs it, Paper Feeds asks you.</small></span></label>
+    <div class="indent field"><span>Proxy prefix</span><input type="text" id="proxyPrefix" spellcheck="false" placeholder="https://libproxy.berkeley.edu/login?qurl="></div>
+    <div class="indent field"><span>Don't use the proxy for <small>(sites, or DOI prefixes such as 10.3390; one per line)</small></span><textarea id="proxySkip" rows="6" spellcheck="false"></textarea>
+      <button type="button" id="proxySkipReset">Reset to the default list</button></div>
+  </fieldset>
+
+  <fieldset>
     <legend>Videos</legend>
     <label><span>When you first press <b>Play all</b>, start every video
       <input type="number" id="playAllStart" min="0" step="1" style="width:4.5em;margin:0 4px"> seconds in
@@ -46,6 +55,7 @@
   <div class="saved" id="saved"></div>
   <p class="muted" style="font-size:13px">Version <span id="ver"></span> · <a href="feeds.html" target="_blank">Paper feeds</a> · <a href="manage.html" target="_blank">Manage feeds</a> · <a href="https://github.com/yifan-you-37/paper-reader" target="_blank">GitHub</a></p>
 </main>
+<script src="feedlib.js"></script>
 <script src="options.js"></script>
 </body>
 </html>
