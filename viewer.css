@@ -101,6 +101,7 @@ button:hover, .btn:hover { background: var(--btn-hover); }
 /* the reader inside the right pane */
 html.embed main { padding-top: 18px; }
 html.embed #nav { padding: 8px 20px; }
+html.embed #nav .t { order: 99; }           /* section links start at the left; the spacer sits after them */
 
 /* tables */
 .tbl { margin: 0 0 38px; }

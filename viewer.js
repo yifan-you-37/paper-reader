@@ -292,7 +292,7 @@
     }
     a.textContent = text;
   }
-  nav.append($('span', 't', D.title));
+  nav.append($('span', 't', EMBED ? '' : D.title));          // in Paper Feeds the title is right below; keep the bar to the sections
   if (D.abstract.length) navLink('abstract', 'Abstract');
   if (SET.showVideos) navLink('videos', 'Videos');
   const nTab = (D.tables || []).length;
@@ -364,7 +364,7 @@
   addEventListener('popstate', e => {
     if (backArmed && !(e.state && e.state.pr)) { backArmed = false; goPublisher(true); }
   });
-  nav.append(orig);
+  if (!EMBED) nav.append(orig);                          // Paper Feeds has its own Publisher button
   if (D.pdf) {
     const pdf = $('a', '', 'PDF'); pdf.href = D.pdf; pdf.target = '_blank'; pdf.title = 'The publisher\'s PDF of this article (new tab)';
     nav.append(pdf);
@@ -381,7 +381,7 @@
     busyEl.textContent = parts.length ? 'Still loading: ' + parts.join(', ') : '';
   }, 600);
   if (!EMBED) { const fd = $('a', '', 'Feeds'); fd.href = chrome.runtime.getURL('feeds.html'); fd.title = 'Your journal feeds'; nav.append(fd); }
-  const gear = $('a', '', 'Settings'); gear.onclick = () => openSettingsTab('reader'); nav.append(gear);
+  if (!EMBED) { const gear = $('a', '', 'Settings'); gear.onclick = () => openSettingsTab('reader'); nav.append(gear); }   // Paper Feeds has ⚙ Settings
 
   // ---------- update check (compares with the manifest on GitHub) ----------
   (async () => {
