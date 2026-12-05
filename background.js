@@ -223,6 +223,9 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
   if (msg.type === 'feed-load') feedLoad(msg.url, msg.key, msg.front);
   if (msg.type === 'feed-embeds' && sender.tab) allowEmbeds(sender.tab.id, msg.url);
 });
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg && msg.type === 'loader-status') { reply({ running: loader.running.size, queued: loader.queue.length }); }
+});
 function feedLoad(url, key, front) {
   if (loader.running.has(key)) return;
   const i = loader.queue.findIndex(q => q.key === key);

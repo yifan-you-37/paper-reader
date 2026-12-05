@@ -11,6 +11,8 @@
   const PREFETCH = 2;           // articles read ahead in the background
   const KEEP_SNAPSHOTS = 40;    // article details kept in session storage
   const REFRESH_MIN = 15;
+  const KEEP_UNREAD = 300;      // unread articles kept per feed after they leave the feed
+  const KEEP_DAYS = 90;
 
   let feedUrls = [], feeds = {}, readIds = {}, current = 'all', list = [], selId = null, unreadOnly = false;
   const keyOf = id => { let h = 5381; for (let i = 0; i < id.length; i++) h = (h * 33 ^ id.charCodeAt(i)) >>> 0; return 'f' + h.toString(36) + id.length.toString(36); };
@@ -59,6 +61,15 @@
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const f = parseFeed(await r.text(), url);
         f.fetched = Date.now();
+        // A feed only lists its newest articles. Unread ones that drop off are kept (up to KEEP_UNREAD
+        // per feed, for KEEP_DAYS); read ones go once they leave the feed.
+        const now = Date.now(), old = (feeds[url] && feeds[url].items) || [], seen = {};
+        for (const it of old) seen[it.id] = it.seen || now;
+        for (const it of f.items) it.seen = seen[it.id] || now;
+        const fresh = new Set(f.items.map(x => x.id));
+        const kept = old.filter(it => !fresh.has(it.id) && !isRead(it.id) && now - (it.seen || now) < KEEP_DAYS * 864e5)
+          .sort((a, b) => b.date - a.date).slice(0, KEEP_UNREAD);
+        f.items = f.items.concat(kept);
         feeds[url] = f;
         await L.set({ ['feed:' + url]: f });
       } catch (e) {
@@ -293,6 +304,31 @@
     renderFeeds(); refresh();
   });
 
+  // ---------- memory panel ----------
+  const MBs = n => n < 1048576 ? Math.round(n / 1024) + ' KB' : n >= 1048576 * 1024 ? (n / 1073741824).toFixed(1) + ' GB' : (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
+  async function memory() {
+    const box = byId('mem'); if (!box) return;
+    let files = 0, videos = 0;
+    for (const s of slots) {
+      try { const m = s.frame && s.frame.contentWindow.prMemory && s.frame.contentWindow.prMemory(); if (m) { files += m.files; videos += m.videos; } } catch (e) { }
+    }
+    const heap = performance.memory ? performance.memory.usedJSHeapSize : 0;
+    const [loc, ses] = await Promise.all([L.getBytesInUse(null), S.getBytesInUse(null)]);
+    const bg = await chrome.runtime.sendMessage({ type: 'loader-status' }).catch(() => null);
+    const nArt = feedUrls.reduce((a, u) => a + (((feeds[u] || {}).items) || []).length, 0);
+    box.textContent = '';
+    const row = (k, v, tip) => { const r = $('div', 'mrow'); r.append($('span', '', k), $('b', '', v)); if (tip) r.title = tip; box.append(r); };
+    box.append($('div', 'mhead', 'Memory'));
+    row('Articles open', slots.length + ' of ' + KEEP_LOADED + ' · ' + videos + ' video' + (videos === 1 ? '' : 's'), 'Only the last ' + KEEP_LOADED + ' articles you opened stay loaded');
+    row('Files in memory', MBs(files), 'Videos unpacked from zips, PDFs and figures the open articles are holding');
+    if (heap) row('Page scripts', MBs(heap), 'JavaScript memory of this page (Chrome\'s rounded figure)');
+    row('Saved', MBs(loc + ses), 'Feeds (' + nArt + ' articles) and read marks: ' + MBs(loc) + '; article details: ' + MBs(ses));
+    if (bg && (bg.running || bg.queued)) row('Reading in background', String(bg.running + bg.queued));
+    const tip = $('div', 'mtip', 'Streaming videos and the page itself aren\'t counted. Chrome\'s Task Manager (Window ▸ Task Manager) shows the full figure.');
+    box.append(tip);
+  }
+  setInterval(memory, 3000);
+
   // ---------- start ----------
   (async () => {
     const st = await L.get({ feedUrls: DEFAULT_FEEDS, readIds: {}, feedUnreadOnly: false });
@@ -300,7 +336,7 @@
     byId('unreadOnly').checked = unreadOnly;
     const cached = await L.get(feedUrls.map(u => 'feed:' + u));
     for (const u of feedUrls) if (cached['feed:' + u]) feeds[u] = cached['feed:' + u];
-    renderFeeds(); renderList();
+    renderFeeds(); renderList(); memory();
     setInterval(() => { if (feedUrls.length) refresh(); }, REFRESH_MIN * 60000);
     if (!feedUrls.length) { byId('feedText').value = ''; byId('feedDlg').showModal(); return; }   // first visit: ask for the feeds
     await refresh();

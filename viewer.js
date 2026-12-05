@@ -2,7 +2,12 @@
   const $ = (t, cls, txt) => { const e = document.createElement(t); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const main = document.getElementById('main'), nav = document.getElementById('nav');
   const key = new URLSearchParams(location.search).get('k');
-  const EMBED = new URLSearchParams(location.search).has('embed');   // shown inside the feeds page
+  const EMBED = new URLSearchParams(location.search).has('embed');
+  // Tally the files this page holds in memory (unpacked videos, PDFs, figures) for the feeds page's memory panel
+  const held = new Map(), mkURL = URL.createObjectURL, rmURL = URL.revokeObjectURL;
+  URL.createObjectURL = o => { const u = mkURL(o); if (o && o.size) held.set(u, o.size); return u; };
+  URL.revokeObjectURL = u => { held.delete(u); rmURL(u); };
+  window.prMemory = () => ({ files: [...held.values()].reduce((a, b) => a + b, 0), videos: document.querySelectorAll('video').length });   // shown inside the feeds page
   if (EMBED) {
     document.documentElement.classList.add('embed');
     addEventListener('message', e => {                   // the feeds page hides this article: stop its videos
