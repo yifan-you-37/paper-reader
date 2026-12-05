@@ -259,12 +259,13 @@ async function runFeedJob({ url, key, windowId }) {
   const put = v => S.set({ [key]: Object.assign({}, base, { error: null }, v) });
   let tabId = null;
   try {
-    await put({ pending: true, step: 'page' });
+    await put({ pending: true, step: 'tab' });
     tabId = await loaderTab(url, windowId);
     await S.set({ ['helper:' + tabId]: 1 });                 // auto-open leaves it alone
     for (let i = 0; i < 160; i++) {                          // doi.org redirects, then bot checks: wait for the real page
       const t = await chrome.tabs.get(tabId);
-      if (t.status === 'complete' && /^https?:/.test(t.url || '') && !/\/\/(dx\.)?doi\.org\//.test(t.url) && !/just a moment|attention required|checking your browser/i.test(t.title || '')) break;
+      // the real page has arrived (past doi.org and any bot check); extractFrom then waits for its text, not for every ad
+      if (/^https?:/.test(t.url || '') && !/\/\/(dx\.)?doi\.org\//.test(t.url) && !/just a moment|attention required|checking your browser|verify you are human/i.test(t.title || '') && (t.status === 'complete' || i > 4)) break;
       await sleep(250);
     }
     let data = await extractFrom(tabId, step => put({ pending: true, step }));

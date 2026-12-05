@@ -179,7 +179,7 @@
     slot.el.append(bar, pv);
     slot.bar = bar; slot.pv = pv;
   }
-  const STEP = { page: 'Waiting for the publisher\'s page to load…', finishing: 'Publisher\'s page is up, letting it finish…', reading: 'Reading figures, videos and supplements…' };
+  const STEP = { page: 'Waiting for the publisher\'s page to load…', finishing: 'Publisher\'s page is up, letting it finish…', reading: 'Reading figures, videos and supplements…', tab: 'This publisher doesn\'t open invisibly; reading it in a background tab…' };
   function showFull(slot, data) {
     if (slot.frame) return;
     chrome.runtime.sendMessage({ type: 'feed-embeds', url: data.url });
@@ -227,6 +227,7 @@
     if (running.has(key)) return;
     const i = jobs.findIndex(j => j.key === key);
     const job = i >= 0 ? jobs.splice(i, 1)[0] : { url, key };
+    job.front = job.front || front;
     if (front) jobs.unshift(job); else jobs.push(job);
     pump();
   }
@@ -239,7 +240,19 @@
   }
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const thin = d => !d || !d.title || !(d.figures.length || d.videos.length || (d.docs || []).length || (d.embeds || []).length);
-  async function readInFrame({ url, key }) {
+  // Publishers whose pages don't open in a frame (bot checks) are remembered, by DOI prefix or site,
+  // so their next articles go straight to a background tab instead of waiting for the frame to fail.
+  const siteOf = url => { const m = /doi\.org\/(10\.\d+)\//.exec(url); if (m) return m[1]; try { return new URL(url).hostname; } catch (e) { return url; } };
+  const BLOCK_DAYS = 14;
+  async function viaTab(url, key, front, why) {
+    const b = (await S.get(key))[key] || {};
+    await S.set({ [key]: Object.assign({}, b, { pending: true, step: 'tab', why }) });
+    chrome.runtime.sendMessage({ type: 'feed-load', url, key, front });
+  }
+  async function readInFrame({ url, key, front }) {
+    const site = siteOf(url);
+    const blocked = (await L.get({ frameBlocked: {} })).frameBlocked;
+    if (blocked[site] && Date.now() - blocked[site] < BLOCK_DAYS * 864e5) return viaTab(url, key, front, 'remembered');
     const base = (await S.get(key))[key] || {};
     const put = v => S.set({ [key]: Object.assign({}, base, { error: null }, v) });
     if (!myTab) myTab = await chrome.tabs.getCurrent();
@@ -252,28 +265,42 @@
     fr.style.cssText = 'position:fixed;left:-20000px;top:0;width:1280px;height:900px;border:0;opacity:0;pointer-events:none';
     fr.src = url;
     document.body.append(fr);
-    let data = null;
+    let data = null, why = '';
+    const extract = async id => {
+      const [r] = await chrome.scripting.executeScript({ target: { tabId: myTab.id, frameIds: [id] }, files: ['extract.js'], injectImmediately: true });
+      return r && r.result;
+    };
     try {
       await put({ pending: true, step: 'page' });
-      let frameId = null, ready = 0;
-      for (let i = 0; i < 100; i++) {                         // up to 25 s
+      const t0 = Date.now();
+      let frameId = null, usable = 0, challengeAt = 0;
+      for (;;) {
         await sleep(250);
-        const st = frameInfo[name];
-        if (!st) continue;
+        const st = frameInfo[name], el = Date.now() - t0;
+        if (!st) { if (el > 6000) { why = 'no-response'; break; } continue; }     // the frame never reported in
         frameId = st.frameId;
-        if (/\/\/(dx\.)?doi\.org\//.test(st.url) || /just a moment|attention required|checking your browser/i.test(st.title)) { ready = 0; continue; }
-        if (st.rs === 'complete') { if (++ready === 1) await put({ pending: true, step: 'finishing' }); if (ready >= 8) break; }   // give it 2 s more
+        if (/just a moment|attention required|checking your browser|verify you are human/i.test(st.title)) {
+          challengeAt = challengeAt || Date.now();
+          if (Date.now() - challengeAt > 3000) { why = 'bot-check'; break; }       // bot checks don't pass inside a frame
+          continue;
+        }
+        challengeAt = 0;
+        if (/\/\/(dx\.)?doi\.org\//.test(st.url)) { if (el > 12000) { why = 'no-response'; break; } continue; }
+        // The page's text is there once it stops "loading"; don't wait for every ad and image to finish
+        if (st.rs !== 'loading') { if (++usable === 1) await put({ pending: true, step: 'finishing' }); if (usable >= 6) break; }
+        if (el > 20000) break;
       }
-      if (frameId != null) {
+      if (!why && frameId != null) {
         await put({ pending: true, step: 'reading' });
-        const [r] = await chrome.scripting.executeScript({ target: { tabId: myTab.id, frameIds: [frameId] }, files: ['extract.js'], injectImmediately: true });
-        data = r && r.result;
+        data = await extract(frameId);
+        if (thin(data)) { await sleep(3000); const again = await extract(frameId).catch(() => null); if (again && !thin(again)) data = again; }
+        if (thin(data)) why = 'thin';
       }
-    } catch (e) { data = null; }
+    } catch (e) { data = null; why = why || 'error'; }
     fr.src = 'about:blank'; fr.remove(); delete frameInfo[name];
-    if (thin(data)) {                                         // didn't work in a frame: read it in a hidden tab
-      chrome.runtime.sendMessage({ type: 'feed-load', url, key, front: true });
-      return;
+    if (why) {
+      if (why === 'bot-check' || why === 'no-response') { blocked[site] = Date.now(); await L.set({ frameBlocked: blocked }); }
+      return viaTab(url, key, front, why);
     }
     data.tabId = null;
     await S.set({ [key]: data });
