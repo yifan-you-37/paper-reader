@@ -44,7 +44,7 @@ const FeedLib = (() => {
     keepLoaded: 3,     // articles kept fully loaded (videos and all); older ones are unloaded
     prefetch: 2,       // articles read ahead in the background
     parallel: 2,       // publisher pages read at the same time
-    snapshots: 40,     // article details kept for instant reopening
+    snapshots: 100,    // article details kept for instant reopening (a few KB each)
     keepUnread: 300,   // unread articles kept per feed after they leave the feed …
     keepDays: 90,      // … for this many days
     refreshMin: 15,

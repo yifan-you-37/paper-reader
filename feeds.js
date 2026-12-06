@@ -879,6 +879,7 @@
     await loadConfig();
     readIds = st.readIds; archived = st.archived; starred = st.starred;
     Object.assign(O, st.feedOpts);
+    if (!st.feedOpts.optsV) { if (st.feedOpts.snapshots === 40) O.snapshots = 100; O.optsV = 2; saveOpts(); }   // the old default (40) moves to the new one
     if (st.feedUnreadOnly != null && st.feedOpts.unreadOnly == null) O.unreadOnly = st.feedUnreadOnly;   // older setting
     const cached = await L.get(feedUrls.map(u => 'feed:' + u));
     for (const u of feedUrls) if (cached['feed:' + u]) feeds[u] = cached['feed:' + u];
