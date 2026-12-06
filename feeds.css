@@ -147,3 +147,12 @@ dialog::backdrop { background: #0006; }
 /* narrow window: the feeds slide over the list when you click ☰ */
 body.noside.peek #side { visibility: visible; position: fixed; left: 0; top: 0; bottom: 0; width: 240px; z-index: 30; box-shadow: 4px 0 16px rgba(0,0,0,.25); border-right: 1px solid var(--line); }
 #side { grid-column: 1; grid-row: 1; } #col { grid-column: 2; grid-row: 1; } #pane { grid-column: 3; grid-row: 1; }
+
+/* library status, bottom of the left column */
+#libstat { display: flex; align-items: center; gap: 7px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+#libstat .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); flex: none; }
+#libstat.in .dot { background: #2e9d57; }
+#libstat.out .dot { background: #c0392b; }
+#libstat.checking .dot { background: transparent; border: 2px solid var(--line); border-top-color: var(--link); width: 6px; height: 6px; animation: spin .8s linear infinite; }
+#libstat.out { color: var(--text); }
+#libstat a { margin-left: auto; }

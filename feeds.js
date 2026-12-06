@@ -405,14 +405,43 @@
   });
   S.get('proxySignin').then(v => showSignin(v.proxySignin));
   // before reading anything in the background: are you signed in to the proxy?
-  async function checkProxy() {
-    if (!P.proxyOn) { showSignin(null); return; }
-    const st = await FeedLib.proxyStatus(P);
-    if (st === 'out') { const cur = (await S.get('proxySignin')).proxySignin; if (!cur) await S.set({ proxySignin: { since: Date.now(), n: 0, url: '', jobs: [] } }); }
-    else if (st === 'in') chrome.runtime.sendMessage({ type: 'proxy-ok' }).catch(() => { });
+  // ---- library status, at the bottom of the left column ----
+  let libState = '', libChecked = 0, lastWaiting = 0;
+  function paintLib(state) {
+    libState = state;
+    const el = byId('libstat');
+    el.hidden = !P.proxyOn;
+    if (!P.proxyOn) return;
+    el.className = state;
+    el.textContent = '';
+    const dot = $('span', 'dot'), txt = $('span', 'txt', { in: 'Library: signed in', out: 'Library: signed out', checking: 'Library: checking…', unknown: 'Library: status unknown' }[state] || 'Library');
+    el.append(dot, txt);
+    el.title = { in: 'Signed in to the library proxy: paywalled articles open with Berkeley\'s access. Click to check again.',
+      out: 'Not signed in to the library proxy: background reads of paywalled articles wait until you sign in.',
+      unknown: 'Couldn\'t tell whether you\'re signed in to the library proxy (offline?). Click to check again.', checking: '' }[state] || '';
+    if (state === 'out') { const a = $('a', '', 'Sign in'); a.onclick = e => { e.stopPropagation(); chrome.runtime.sendMessage({ type: 'proxy-signin', url: '' }); }; el.append(a); }
   }
+  byId('libstat').onclick = () => checkProxy(true);
+  async function checkProxy(byHand) {
+    if (!P.proxyOn) { showSignin(null); paintLib('off'); return; }
+    paintLib('checking');
+    const st = await FeedLib.proxyStatus(P);
+    libChecked = Date.now();
+    if (st === 'out') { const cur = (await S.get('proxySignin')).proxySignin; if (!cur) await S.set({ proxySignin: { since: Date.now(), n: 0, url: '', jobs: [] } }); }
+    else if (st === 'in') { chrome.runtime.sendMessage({ type: 'proxy-ok' }).catch(() => { }); if (byHand) flash('Signed in to the library ✓'); }
+    paintLib(st === 'off' ? 'off' : st);
+  }
+  // check again when you come back to Paper Feeds after a while (proxy sessions end after some idle time)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && P.proxyOn && Date.now() - libChecked > 20 * 60000) checkProxy(); });
   function showSignin(v) {
+    const was = signinWait;
     signinWait = !!v;
+    if (v) { paintLib('out'); lastWaiting = (v.n || 0); }
+    else if (was && P.proxyOn) {                       // the sign-in just went through
+      paintLib('in'); libChecked = Date.now();
+      const n = lastWaiting + jobs.length;
+      flash('Signed in to the library ✓' + (n ? ' Reading the ' + n + ' waiting article' + (n === 1 ? '' : 's') + ' now.' : ''));
+    }
     let bar = byId('libbar');
     if (!v) { if (bar) bar.remove(); pump(); return; }
     if (!bar) {

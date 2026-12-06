@@ -76,3 +76,12 @@ chrome.storage.sync.get({ showVideos: true, figTables: 'together' }).then(s => {
     await chrome.storage.local.set({ feedOpts: o }); paint(o); flash();
   };
 })();
+
+// library proxy: are you signed in right now?
+(async () => {
+  const el = document.getElementById('proxyStat');
+  const p = await chrome.storage.sync.get(FeedLib.PROXY_DEFAULTS);
+  if (!p.proxyOn) { el.textContent = 'Status: the proxy is off.'; return; }
+  const st = await FeedLib.proxyStatus(p);
+  el.textContent = { in: 'Status: signed in ✓', out: 'Status: signed out. Paper Feeds will ask you to sign in when it needs to.', unknown: 'Status: couldn\'t tell (offline?)' }[st] || '';
+})();
