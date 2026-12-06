@@ -10,7 +10,8 @@ function isSignin(url, p) {
   return (ph && u.hostname === ph) || /(^|\.)(auth|login|idp|sso|cas|shib|shibboleth|signin)[.-]/i.test(u.hostname) ||
     /\/(cas\/login|idp\/|saml2?\/|shibboleth|sso\/|login\b)/i.test(u.pathname) && !!ph && !u.hostname.endsWith('.' + ph);
 }
-const isProxied = (url, p) => { try { const ph = new URL(p.proxyPrefix).hostname; return new URL(url).hostname.endsWith('.' + ph); } catch (e) { return false; } };
+// a publisher page through the proxy (www-nature-com.libproxy…), not the proxy's own sign-in host (login.libproxy…)
+const isProxied = (url, p) => { try { const ph = new URL(p.proxyPrefix).hostname; return new URL(url).hostname.endsWith('.' + ph) && !isSignin(url, p); } catch (e) { return false; } };
 const S = chrome.storage.session;
 const norm = u => { try { const x = new URL(u); x.hash = ''; return x.href; } catch (e) { return u; } };
 

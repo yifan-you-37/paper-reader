@@ -91,7 +91,7 @@ const FeedLib = (() => {
   }
   // an empty page through the proxy: little text, nothing found
   const proxyBlank = (d, p) => !!(d && p && p.proxyOn && d.textLen != null && d.textLen < 200 && !(d.abstract || []).length && !(d.figures || []).length &&
-    (() => { try { return new URL(d.url).hostname.endsWith('.' + proxyHost(p)); } catch (e) { return false; } })());
+    !isSignin(d.url, p) && (() => { try { return new URL(d.url).hostname.endsWith('.' + proxyHost(p)); } catch (e) { return false; } })());
   // add sites / DOI prefixes to "don't use the proxy for"
   async function skipProxyFor(entries) {
     const p = await chrome.storage.sync.get(PROXY_DEFAULTS);
@@ -105,8 +105,8 @@ const FeedLib = (() => {
     try {
       const r = await fetch(p.proxyPrefix + encodeURIComponent('https://www.nature.com/robots.txt'), { credentials: 'include', cache: 'no-store' });
       const ph = proxyHost(p), h = new URL(r.url).hostname;
+      if (isSignin(r.url, p)) return 'out';                // login.libproxy… is the sign-in, not a proxied page
       if (ph && h.endsWith('.' + ph)) return 'in';
-      if (isSignin(r.url, p)) return 'out';
       return 'unknown';
     } catch (e) { return 'unknown'; }
   }
