@@ -18,6 +18,12 @@ The toolbar icon is **coloured** when the page has figures, videos or supplement
 
 You can click the button while the article is still loading: the reader tab opens straight away, shows what it is waiting for, and fills in once the publisher's page is ready. While videos and documents are still downloading, the top bar shows **Still loading: …**.
 
+## Figures and videos
+
+- **Full-screen figures:** click a figure (or a table shown as a picture) to see it over the page with its caption. Scroll or pinch to zoom, drag to move around, double-click for fit ↔ zoomed in; **← →** for the other figures, **+ / −** zoom, **0** fit, **1** actual size, **c** hide the caption, **f** whole screen, **Esc** closes and leaves you at that figure in the paper. ⤓ downloads the image.
+- **Figure strip:** a row of small figures under the Figures heading; click one to open it full screen.
+- **Video controls** under each video: one frame back / forward (**,** **.** for the video under the pointer), speed (¼× ½× 1× 2×, **< >**), loop on/off, full screen. **Speed** next to Play all sets every video at once.
+
 ## Settings
 
 Click **Settings** in the reader (or right-click the toolbar button → Options):

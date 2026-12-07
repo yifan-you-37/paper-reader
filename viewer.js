@@ -452,6 +452,15 @@
 
   // ---------- figures ----------
   const LABEL = /^((?:fig(?:ure)?|scheme|graphical abstract)\.?\s*[A-Z]?\d*[A-Za-z]?\s*[.:|]?)\s*/i;
+  // every figure (and table shown as a picture), in page order, for the full-screen viewer and the strip
+  const gallery = [];
+  function addToGallery(img, cap, label, el) {
+    const it = { src: () => img.currentSrc || img.src, cap, label, el, img };
+    gallery.push(it);
+    img.onclick = () => window.PRLightbox && PRLightbox.open(gallery, gallery.indexOf(it));
+    img.title = 'Full screen (← → for the other figures)';
+    return it;
+  }
   const figH = section(TOGETHER && nTab ? 'Figures & tables (' + (D.figures.length + nTab) + ')' : 'Figures (' + D.figures.length + ')', 'figures');
   if (!D.figures.length && !(TOGETHER && nTab)) main.append($('p', 'empty', 'No figures found on the page.'));
   function figBox(f) {
@@ -462,8 +471,8 @@
       if (imgRetried) return; imgRetried = true;
       try { img.src = URL.createObjectURL(await fetchViaTab(f.src)); } catch (e) { img.alt = 'Figure could not be loaded here: ' + e.message; }
     };
-    img.onclick = () => window.open(f.src, '_blank');
     box.append(img);
+    { const m = (f.cap || '').match(LABEL); addToGallery(img, m && m[1].trim() ? f.cap.slice(m[0].length) : (f.cap || ''), m && m[1].trim() ? m[1].trim().replace(/[.:|]$/, '') : '', box); }
     if (f.cap) {
       const c = $('div', 'cap'), m = f.cap.match(LABEL);
       if (m && m[1].trim()) { c.append($('b', '', m[1].trim() + ' ')); c.append(document.createTextNode(f.cap.slice(m[0].length))); }
@@ -514,7 +523,7 @@
       const body = $('div', 'tblscroll'), notes = $('div', 'tblnotes');
       const fill = (html, ns) => { body.textContent = ''; body.append(safeNodes(html)); notes.textContent = ''; (ns || []).forEach(n => notes.append($('p', '', n))); };
       if (t.html) fill(t.html, t.notes);
-      else if (t.img) { const img = $('img'); img.src = t.img; img.loading = 'lazy'; img.title = 'Open full size'; img.onclick = () => window.open(t.img, '_blank'); body.classList.add('pic'); body.append(img); fill2(); }
+      else if (t.img) { const img = $('img'); img.src = t.img; img.loading = 'lazy'; addToGallery(img, t.cap || '', t.label || '', box); body.classList.add('pic'); body.append(img); fill2(); }
       else if (t.remote) {
         body.append($('p', 'muted', 'Loading table…'));
         remoteTable(t.remote).then(r => fill(r.html, r.notes)).catch(e => {
@@ -526,6 +535,7 @@
       box.append(body, notes);
       return box;
   }
+  const strip = $('div', 'figstrip'); figH.after(strip);
   if (TOGETHER && nTab) {                // in the order they appear in the paper
     const items = D.figures.map((x, i) => ({ x, fig: true, o: x.at ?? i })).concat(D.tables.map((x, i) => ({ x, fig: false, o: x.at ?? 1e6 + i })));
     items.sort((a, b) => a.o - b.o).forEach(it => main.append(it.fig ? figBox(it.x) : tblBox(it.x)));
@@ -533,6 +543,18 @@
     D.figures.forEach(f => main.append(figBox(f)));
     if (nTab) { section('Tables (' + nTab + ')', 'tables'); D.tables.forEach(t => main.append(tblBox(t))); }
   }
+
+  // the strip: a row of small figures under the heading; click one to see it full screen
+  if (gallery.length > 1) {
+    gallery.forEach((it, i) => {
+      const b = $('button', 'thumb'); b.title = (it.label || 'Figure ' + (i + 1)) + (it.cap ? ': ' + it.cap.slice(0, 140) : '');
+      const im = $('img'); im.loading = 'lazy'; im.alt = ''; im.src = it.src();
+      it.img.addEventListener('load', () => { if (im.src !== it.src()) im.src = it.src(); });   // a figure fetched another way
+      b.append(im, $('span', '', it.label ? it.label.replace(/^fig(?:ure)?\.?\s*/i, '') : String(i + 1)));
+      b.onclick = () => PRLightbox.open(gallery, i);
+      strip.append(b);
+    });
+  } else strip.remove();
 
   // ---------- videos ----------
   if (!SET.showVideos) { D.videos = []; D.embeds = []; }
@@ -548,6 +570,36 @@
     }], ['Pause all', v => v.pause()],
    ['All to middle', v => { if (isFinite(v.duration)) v.currentTime = v.duration / 2; }],
    ['All to start', v => { v.currentTime = 0; }]].forEach(([t, f]) => { const b = $('button', '', t); b.onclick = () => all().forEach(f); bar.append(b); });
+  // speed for every video at once (each video also has its own)
+  const SPEEDS = [0.25, 0.5, 1, 2];
+  const spTxt = r => (r === 0.25 ? '¼' : r === 0.5 ? '½' : String(r)) + '×';
+  const speedAll = $('div', 'speedall'); speedAll.append($('span', 'muted', 'Speed'));
+  const spBtns = SPEEDS.map(r => { const b = $('button', 'preset', spTxt(r)); b.title = 'Play every video at ' + r + '×'; b.onclick = () => { all().forEach(v => setRate(v, r)); spBtns.forEach((x, i) => x.classList.toggle('on', SPEEDS[i] === r)); }; return b; });
+  spBtns[2].classList.add('on');
+  speedAll.append(...spBtns); bar.append(speedAll);
+  function setRate(v, r) { v.playbackRate = r; v.defaultPlaybackRate = r; const c = v.closest('.card'); const b = c && c.querySelector('.vctl .rate'); if (b) b.textContent = spTxt(r); }
+  // Frame stepping: the frame length is measured while a video plays (requestVideoFrameCallback); 1/30 s until then
+  function frameDur(v) { return +v.dataset.frame || 1 / 30; }
+  function watchFrames(v) {
+    if (!v.requestVideoFrameCallback) return;
+    let last = null;
+    const cb = (now, m) => {
+      if (last != null) { const d = m.mediaTime - last; if (d > 0.004 && d < 0.2 && (!v.dataset.frame || d < +v.dataset.frame)) v.dataset.frame = d.toFixed(5); }
+      last = m.mediaTime;
+      if (!v.dataset.frameN || +v.dataset.frameN < 30) { v.dataset.frameN = (+v.dataset.frameN || 0) + 1; v.requestVideoFrameCallback(cb); }
+    };
+    v.addEventListener('play', () => { last = null; v.dataset.frameN = 0; v.requestVideoFrameCallback(cb); });
+  }
+  function stepFrame(v, n) { v.pause(); delete v.dataset.autoMid; v.currentTime = Math.max(0, Math.min((v.duration || 1e9) - 0.001, v.currentTime + n * frameDur(v))); }
+  function cycleRate(v, d) { const i = SPEEDS.indexOf(v.playbackRate); setRate(v, SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, (i < 0 ? 2 : i) + d))]); }
+  // keys for the video under the pointer (or the last one you used): , . one frame back / forward, < > slower / faster, l loop
+  let activeVid = null;
+  addEventListener('keydown', e => {
+    if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '') || (window.PRLightbox && PRLightbox.isOpen())) return;
+    const v = activeVid && document.contains(activeVid) ? activeVid : null; if (!v) return;
+    const act = { ',': () => stepFrame(v, -1), '.': () => stepFrame(v, 1), '<': () => cycleRate(v, -1), '>': () => cycleRate(v, 1) }[e.key];
+    if (act) { e.preventDefault(); e.stopPropagation(); act(); }
+  }, true);
   const grid = $('div', 'grid'); grid.id = 'vgrid';
   // tile size: slider + presets, remembered between papers
   const MAXW = 1000;                                  // slider at the right end = one video per row
@@ -586,6 +638,18 @@
     // autoMid = '1' while the video still sits at the halfway frame we chose; any later seek or play clears it
     v.addEventListener('seeked', () => { if (v.dataset.autoMid === 'pending') v.dataset.autoMid = '1'; else delete v.dataset.autoMid; });
     v.addEventListener('play', () => { if (v.dataset.autoMid === '1' && !v.dataset.playAll) delete v.dataset.autoMid; });
+    watchFrames(v);
+    const ctl = $('div', 'vctl');
+    const cb = (t, tip, f, cls) => { const b = $('button', cls || '', t); b.title = tip; b.onclick = e => { e.stopPropagation(); activeVid = v; f(b); }; return b; };
+    ctl.append(
+      cb('‹ frame', 'One frame back ( , )', () => stepFrame(v, -1)),
+      cb('frame ›', 'One frame forward ( . )', () => stepFrame(v, 1)),
+      cb('1×', 'Speed: click for the next ( < > )', () => cycleRate(v, (SPEEDS.indexOf(v.playbackRate) === SPEEDS.length - 1) ? -9 : 1), 'rate'),
+      cb('⟲ loop', 'Loop on / off', b => { v.loop = !v.loop; b.classList.toggle('on', v.loop); }, 'loop on'),
+      cb('⛶', 'Full screen', () => (v.requestFullscreen ? v.requestFullscreen() : null)));
+    if (speedAll.querySelector('.on') && speedAll.querySelector('.on') !== spBtns[2]) setRate(v, SPEEDS[spBtns.findIndex(x => x.classList.contains('on'))]);
+    c.addEventListener('pointerenter', () => { activeVid = v; });
+    v.addEventListener('play', () => { activeVid = v; });
     const lbl = $('div', 'lbl');
     if (label && label !== name) lbl.append($('div', '', label));
     const a = $('a', '', name); a.href = href || src; a.target = '_blank'; if (src.startsWith('blob:')) a.download = name;
@@ -610,7 +674,8 @@
       lbl.append($('div', 'err', 'Could not load this video here. Use the link to open it.'));
     };
     v.src = src;
-    c.append(v, lbl); grid.append(c);
+    c.append(v, ctl, lbl); grid.append(c);
+    if (v.playbackRate !== 1) ctl.querySelector('.rate').textContent = spTxt(v.playbackRate);
     return c;
   }
   function frameCard(src, label, anchor) {
