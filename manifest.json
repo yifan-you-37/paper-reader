@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Paper Reader",
-  "version": "1.28.5",
+  "version": "1.29.0",
   "description": "One click on a journal article: title, authors, abstract, figures with captions, supplementary videos and documents on one page.",
   "action": {
     "default_title": "Open this article in Paper Reader",

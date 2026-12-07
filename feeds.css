@@ -65,7 +65,13 @@ body.feeds a { cursor: pointer; text-decoration: none; }
 .preview .inner { max-width: 900px; margin: 0 auto; }
 .preview .desc img { max-width: 100%; height: auto; background: var(--figbg); }
 .preview .desc { color: var(--text2); }
-.loadbar { display: flex; gap: 10px; align-items: center; font-size: 13px; padding: 8px 32px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--muted); }
+.loadbar { position: relative; display: flex; gap: 10px; align-items: center; font-size: 13px; padding: 8px 32px 10px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--muted); }
+.loadbar .msg { flex: 1; min-width: 0; }
+.loadbar .eta { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.loadbar .track { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--line2); }
+.loadbar .track i { display: block; height: 100%; width: 0; background: var(--link); transition: width .25s linear; }
+.loadbar.paused .track i { background: var(--muted); }
+.loadbar.bad .track, .loadbar.bad .eta { display: none; }
 .loadbar.bad { color: var(--bad); }
 .loadbar .spin { width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--link); border-radius: 50%; animation: prspin .8s linear infinite; }
 .loadbar.bad .spin { display: none; }

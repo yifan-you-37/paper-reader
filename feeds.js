@@ -288,7 +288,9 @@
     return d.body;
   }
   function makePreview(it, slot) {
-    const bar = $('div', 'loadbar'); bar.append($('span', 'spin'), $('span', 'msg', 'Reading the publisher\'s page for figures, videos and supplements…'));
+    const bar = $('div', 'loadbar'); bar.append($('span', 'spin'), $('span', 'msg', 'Reading the publisher\'s page for figures, videos and supplements…'), $('span', 'eta'));
+    const track = $('div', 'track'); track.append($('i')); bar.append(track);
+    slot.lp = newProgress(it);
     const pv = $('div', 'preview'), inner = $('div', 'inner');
     let host = ''; try { host = new URL(it.pub).hostname.replace(/^www\./, ''); } catch (e) { }
     const sub = $('div', 'sub', [shortName(it.feed), it.date ? new Date(it.date).toLocaleDateString() : ''].filter(Boolean).join(' · '));
@@ -302,6 +304,54 @@
     slot.el.append(bar, pv);
     slot.bar = bar; slot.pv = pv;
   }
+  // ---------- loading progress ----------
+  // How far along an article is, as a bar and "about N s left". The estimate is how long this publisher took
+  // the last few times (frame and background tab learned separately); steps reported by the loader push it forward.
+  const DEF_TIME = { frame: 8000, tab: 15000 };
+  let loadTimes = {};
+  L.get({ loadTimes: {} }).then(o => { loadTimes = o.loadTimes; });
+  const median = a => { const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; };
+  const expectFor = (site, mode) => { const a = loadTimes[site + '|' + mode]; return Math.max(3000, a && a.length ? median(a) : DEF_TIME[mode]); };
+  function learn(site, mode, ms) {
+    if (!site || !(ms > 300) || ms > 180000) return;
+    const k = site + '|' + mode, a = (loadTimes[k] || []).concat(Math.round(ms)).slice(-8);
+    loadTimes[k] = a;
+    const keys = Object.keys(loadTimes); if (keys.length > 300) delete loadTimes[keys[0]];
+    L.set({ loadTimes });
+  }
+  function newProgress(it) { const now = Date.now(); return { site: siteOf(viaProxy(it.pub)), t0: now, step: 'page', stepAt: now, mode: 'frame', modeAt: now, base: 0, p: 0 }; }
+  function setStep(slot, step) {
+    const lp = slot.lp; if (!lp || lp.step === step) return;
+    const now = Date.now();
+    if (step === 'tab' && lp.mode !== 'tab') { lp.mode = 'tab'; lp.modeAt = now; lp.p = lp.base = Math.min(lp.p, 35); }   // starting over in a tab: the bar steps back
+    lp.step = step; lp.stepAt = now;
+  }
+  const FLOOR = { page: 0, finishing: .55, reading: .8, tab: 0 };   // share of the way each step means
+  const secs = ms => { const s = Math.round(ms / 1000); return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s'; };
+  function paintProgress(slot) {
+    const lp = slot.lp, bar = slot.bar; if (!lp || !bar || !bar.querySelector('.track') || /\bbad\b/.test(bar.className)) return;
+    const now = Date.now(), eta = bar.querySelector('.eta'), fill = bar.querySelector('.track i');
+    if (lp.step === 'signin') { bar.classList.add('paused'); eta.textContent = 'paused'; return; }
+    bar.classList.remove('paused');
+    const queued = jobs.findIndex(j => j.key === slot.key);
+    if (queued >= 0 && !running.has(slot.key)) {               // still waiting its turn
+      bar.querySelector('.msg').textContent = 'Waiting for ' + (running.size || 1) + ' other article' + ((running.size || 1) > 1 ? 's' : '') + ' to finish loading…';
+      eta.textContent = secs(now - lp.t0); fill.style.width = '2%'; return;
+    }
+    const est = expectFor(lp.site, lp.mode), t = now - lp.modeAt;
+    const span = 96 - lp.base;
+    let p = lp.base + span * (1 - Math.exp(-2 * t / est));     // ~86% of the way by the usual time, then slows down
+    p = Math.max(p, lp.base + span * (FLOOR[lp.step] || 0));
+    lp.p = Math.max(lp.p, Math.min(p, 96));
+    fill.style.width = lp.p.toFixed(1) + '%';
+    const left = est - t;
+    eta.textContent = left > 1500 ? 'about ' + secs(left) + ' left' : t > est * 1.4 && t > 5000 ? 'slower than usual · ' + secs(now - lp.t0) : 'almost done · ' + secs(now - lp.t0);
+    eta.title = 'This publisher usually takes about ' + secs(est) + (lp.mode === 'tab' ? ' in a background tab' : '') + '.';
+  }
+  setInterval(() => { for (const sl of slots) if (!sl.el.hidden && sl.bar && sl.lp) paintProgress(sl); }, 250);
+  // when each article's reading started (for learning how long publishers take)
+  const loadStart = {};
+
   const STEP = { page: 'Waiting for the publisher\'s page to load…', finishing: 'Publisher\'s page is up, letting it finish…', reading: 'Reading figures, videos and supplements…', signin: 'Waiting for you to sign in to the library…', tab: 'This publisher doesn\'t open invisibly; reading it in a background tab…' };
   function showFull(slot, data) {
     if (slot.frame) return;
@@ -330,7 +380,7 @@
     const m = feedFallback(slot, it), bar = slot.bar;
     m.append('The library proxy sent back an empty page for ' + host + ' (this happens with some publishers, IEEE Xplore especially). Below is what the feed provides. ');
     const direct = $('a', '', 'Read it without the proxy');
-    direct.onclick = async () => { bar.className = 'loadbar'; m.textContent = STEP.page; await S.remove(slot.key); load(it, true, true); };
+    direct.onclick = async () => { bar.className = 'loadbar'; m.textContent = STEP.page; slot.lp = newProgress(it); await S.remove(slot.key); load(it, true, true); };
     const doi = (/doi\.org\/(10\.\d+)\//.exec(it.pub || '') || [])[1];
     const always = $('a', '', 'Always skip the proxy for ' + host);
     always.title = 'Adds ' + [host, doi].filter(Boolean).join(' and ') + ' to Settings › Library proxy';
@@ -373,9 +423,9 @@
     if (hasPdf(it)) return showPdf(slot, 'The publisher\'s page couldn\'t be read.');
     const m = feedFallback(slot, it);
     m.append('Could not read the publisher\'s page' + (viaTheProxy(it) ? ' through the library proxy' : '') + ' (' + msg + '). Below is what the feed provides. ');
-    const retry = $('a', '', 'Try again'); retry.onclick = async () => { slot.bar.className = 'loadbar'; m.textContent = STEP.page; await S.remove(slot.key); load(it, true); };
+    const retry = $('a', '', 'Try again'); retry.onclick = async () => { slot.bar.className = 'loadbar'; m.textContent = STEP.page; slot.lp = newProgress(it); await S.remove(slot.key); load(it, true); };
     m.append(retry);
-    if (viaTheProxy(it)) { const d = $('a', '', 'Read it without the proxy'); d.onclick = async () => { slot.bar.className = 'loadbar'; m.textContent = STEP.page; await S.remove(slot.key); load(it, true, true); }; m.append(' · ', d); }
+    if (viaTheProxy(it)) { const d = $('a', '', 'Read it without the proxy'); d.onclick = async () => { slot.bar.className = 'loadbar'; m.textContent = STEP.page; slot.lp = newProgress(it); await S.remove(slot.key); load(it, true, true); }; m.append(' · ', d); }
   }
   async function load(it, front, direct) {
     const key = keyOf(it.id);
@@ -477,7 +527,7 @@
   }
   function pump() {
     if (signinWait) return;                                  // signed out of the library: wait (see the banner)
-    while (running.size < O.parallel && jobs.length) {
+    while (jobs.length && (running.size < O.parallel || (jobs[0].front && running.size < O.parallel + 1))) {   // the article you opened never waits behind read-ahead
       const job = jobs.shift();
       running.add(job.key);
       readInFrame(job).finally(() => { running.delete(job.key); pump(); });
@@ -496,6 +546,8 @@
   }
   async function readInFrame({ url, key, front }) {
     const site = siteOf(url);
+    loadStart[key] = { site, t0: Date.now() };
+    const sl = slots.find(x => x.key === key); if (sl && sl.lp) { sl.lp.modeAt = sl.lp.stepAt = Date.now(); }   // its turn came: the clock starts now
     const blocked = (await L.get({ frameBlocked: {} })).frameBlocked;
     if (blocked[site] && Date.now() - blocked[site] < BLOCK_DAYS * 864e5) return viaTab(url, key, front, 'remembered');
     const base = (await S.get(key))[key] || {};
@@ -575,8 +627,14 @@
       const v = ch[s.key].newValue, it = s.item;
       if (s.pdf) continue;
       if (v.error) slotFail(s, it, v.error);
-      else if (v.pending) { if (s.bar) s.bar.querySelector('.msg').textContent = STEP[v.step] || STEP.page; }
+      else if (v.pending) { setStep(s, v.step); if (s.bar) s.bar.querySelector('.msg').textContent = STEP[v.step] || STEP.page; paintProgress(s); }
       else show(s, it, v);
+    }
+    for (const k in ch) {                                    // learn how long it took
+      const v = ch[k].newValue, ls = loadStart[k];
+      if (!ls || !v) continue;
+      if (v.pending && v.step === 'tab' && !ls.tabAt) ls.tabAt = Date.now();
+      if (!v.pending) { if (!v.error) { if (ls.tabAt) learn(ls.site, 'tab', Date.now() - ls.tabAt); else learn(ls.site, 'frame', Date.now() - ls.t0); } delete loadStart[k]; }
     }
     for (const k in ch) {                                    // mark articles that are ready to open instantly
       if (k[0] !== 'f' || !ch[k].newValue || ch[k].newValue.pending || ch[k].newValue.error) continue;
