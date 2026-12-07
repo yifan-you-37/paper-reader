@@ -21,18 +21,36 @@ chrome.storage.onChanged.addListener(async (ch, area) => {
   if (!oldHost || oldHost === newHost) return;
   signin.paused.splice(0); signin.tab = null;
   const all = await S.get(null), drop = ['proxySignin'];
-  for (const [k, v] of Object.entries(all)) if (k !== 'proxySignin' && JSON.stringify(v || '').includes(oldHost)) drop.push(k);
+  const [first, ...rest] = oldHost.split('.');
+  const oldRe = new RegExp(first.replace(/\d+$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\d*\\.' + rest.join('.').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  for (const [k, v] of Object.entries(all)) if (k !== 'proxySignin' && oldRe.test(JSON.stringify(v || ''))) drop.push(k);
   await S.remove(drop);
   await S.set({ proxyReset: Date.now() });                      // Paper Feeds reloads on this
 });
+// The proxy's own host, or a numbered sibling it hands you over to (libproxy.usc.edu → login.libproxy1.usc.edu,
+// www-nature-com.libproxy1.usc.edu). Same as FeedLib.proxyBase. Returns that base host, or ''.
+function proxyBase(host, p) {
+  let ph = ''; try { ph = new URL(p.proxyPrefix).hostname; } catch (e) { return ''; }
+  if (!ph || !host) return '';
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const [first, ...rest] = ph.split('.');
+  const re = new RegExp('^' + esc(first.replace(/\d+$/, '')) + '\\d*\\.' + esc(rest.join('.')) + '$', 'i');
+  const l = host.toLowerCase().split('.');
+  for (let i = 0; i < l.length - 1; i++) { const b = l.slice(i).join('.'); if (re.test(b)) return b; }
+  return '';
+}
+// EZproxy's "You have logged in successfully" page (…/menu)
+const proxyMenu = (u, p) => /^\/menu\/?$/i.test(u.pathname) && !!proxyBase(u.hostname, p);
 // the library proxy's sign-in page, or the campus sign-in it sends you to (same test as FeedLib.isSignin)
 function isSignin(url, p) {
-  let u, ph = ''; try { u = new URL(url); ph = new URL(p.proxyPrefix).hostname; } catch (e) { return false; }
-  return (ph && u.hostname === ph) || /(^|\.)(auth|login|idp|sso|cas|shib|shibboleth|signin)[.-]/i.test(u.hostname) ||
-    /\/(cas\/login|idp\/|saml2?\/|shibboleth|sso\/|login\b)/i.test(u.pathname) && !!ph && !u.hostname.endsWith('.' + ph);
+  let u; try { u = new URL(url); } catch (e) { return false; }
+  if (proxyMenu(u, p)) return false;
+  const base = proxyBase(u.hostname, p);
+  return (base && u.hostname === base) || /(^|\.)(auth|login|idp|sso|cas|shib|shibboleth|signin)[.-]/i.test(u.hostname) ||
+    /\/(cas\/login|idp\/|saml2?\/|shibboleth|sso\/|login\b)/i.test(u.pathname) && !(base && u.hostname !== base);
 }
-// a publisher page through the proxy (www-nature-com.libproxy…), not the proxy's own sign-in host (login.libproxy…)
-const isProxied = (url, p) => { try { const ph = new URL(p.proxyPrefix).hostname; return new URL(url).hostname.endsWith('.' + ph) && !isSignin(url, p); } catch (e) { return false; } };
+// a page through the proxy (www-nature-com.libproxy…, or its "logged in" menu), not its sign-in (login.libproxy…/login)
+const isProxied = (url, p) => { try { const h = new URL(url).hostname, base = proxyBase(h, p); return !!base && h !== base && !isSignin(url, p); } catch (e) { return false; } };
 const S = chrome.storage.session;
 const norm = u => { try { const x = new URL(u); x.hash = ''; return x.href; } catch (e) { return u; } };
 
@@ -414,7 +432,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   try { const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: () => ((document.body && document.body.innerText) || '').trim().length }); len = r.result; } catch (e) { return; }
   if (len >= 200) return;
   const orig = (await S.get('porig:' + tabId))['porig:' + tabId] || '';
-  let host = ''; try { const ph = new URL(p.proxyPrefix).hostname; host = new URL(t.url).hostname.slice(0, -(ph.length + 1)).replace(/--/g, '\0').replace(/-/g, '.').replace(/\0/g, '-'); } catch (e) { }
+  let host = ''; try { const h = new URL(t.url).hostname, base = proxyBase(h, p); host = h.slice(0, -(base.length + 1)).replace(/--/g, '\0').replace(/-/g, '.').replace(/\0/g, '-'); } catch (e) { }
   chrome.scripting.executeScript({ target: { tabId }, func: proxyEmptyNotice, args: [host, !!orig] }).catch(() => { });
 });
 // injected into the empty page: a small notice with three ways out
@@ -471,7 +489,7 @@ async function runFeedJob(job) {
           // a sign-in page, or the proxy's own error page (e.g. a site it isn't set up for)?
           let pg = { pw: true, text: '' };
           try { const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: () => ({ pw: !!document.querySelector('input[type=password]'), text: ((document.body && document.body.innerText) || '').trim().slice(0, 500) }) }); pg = r.result || pg; } catch (e) { }
-          let onProxy = false; try { onProxy = new URL(t.url).hostname === new URL(p.proxyPrefix).hostname; } catch (e) { }
+          let onProxy = false; try { const h = new URL(t.url).hostname, base = proxyBase(h, p); onProxy = !!base && (h === base || /^login\./i.test(h)); } catch (e) { }
           if (onProxy && !pg.pw && pg.text && !/sign ?in|log ?in|calnet|password/i.test(pg.text))
             throw new Error('the library proxy said: ' + pg.text.split(/\n+/).filter(Boolean).slice(0, 2).join(' ').slice(0, 220));
           await put({ pending: true, step: 'signin' }); await needSignin(job); return;

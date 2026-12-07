@@ -64,6 +64,19 @@ const FeedLib = (() => {
     '10.48550', '10.1101', '10.3390', '10.3389', '10.1371', '10.7554', '10.7717', '10.5281'];
   const PROXY_DEFAULTS = { proxyOn: true, proxyPrefix: 'https://libproxy.berkeley.edu/login?qurl=', proxySkip: PROXY_SKIP.join('\n') };
   const proxyHost = p => { try { return new URL(p.proxyPrefix).hostname; } catch (e) { return ''; } };
+  // The proxy's own host, or a numbered sibling it hands you over to: libproxy.usc.edu sends you to
+  // login.libproxy1.usc.edu and www-nature-com.libproxy1.usc.edu. Returns that base host, or ''.
+  function proxyBase(host, p) {
+    const ph = p ? proxyHost(p) : ''; if (!ph || !host) return '';
+    const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const [first, ...rest] = ph.split('.');
+    const re = new RegExp('^' + esc(first.replace(/\d+$/, '')) + '\\d*\\.' + esc(rest.join('.')) + '$', 'i');
+    const l = host.toLowerCase().split('.');
+    for (let i = 0; i < l.length - 1; i++) { const b = l.slice(i).join('.'); if (re.test(b)) return b; }
+    return '';
+  }
+  // EZproxy's "You have logged in successfully" page (…/menu): you're in
+  const proxyMenu = (u, p) => /^\/menu\/?$/i.test(u.pathname) && !!proxyBase(u.hostname, p);
   // EZproxy takes the address two ways: "…login?qurl=" wants it encoded, "…login?url=" wants it as is
   const proxyWrap = (prefix, url) => prefix + (/[?&]url=$/i.test(prefix) ? url : encodeURIComponent(url));
   function proxyUnwrap(prefix, url) {
@@ -75,8 +88,8 @@ const FeedLib = (() => {
   // the address to open for an article: through the proxy, unless it's off, already proxied, or an open site
   function proxied(url, p) {
     if (!p || !p.proxyOn || !p.proxyPrefix || !/^https?:\/\//.test(url || '')) return url;
-    const ph = proxyHost(p); let u; try { u = new URL(url); } catch (e) { return url; }
-    if (ph && (u.hostname === ph || u.hostname.endsWith('.' + ph))) return url;
+    let u; try { u = new URL(url); } catch (e) { return url; }
+    if (proxyBase(u.hostname, p)) return url;
     const doi = (/doi\.org\/(10\.\d+)\//.exec(url) || [])[1] || '';
     for (const raw of String(p.proxySkip || '').split(/[\s,]+/)) {
       const s = raw.trim().toLowerCase(); if (!s) continue;
@@ -87,19 +100,26 @@ const FeedLib = (() => {
   // a page asking you to sign in to the library (the proxy's own login, or the campus sign-in it sends you to)
   function isSignin(url, p) {
     let u; try { u = new URL(url); } catch (e) { return false; }
-    const ph = p ? proxyHost(p) : '';
-    return (ph && u.hostname === ph) || /(^|\.)(auth|login|idp|sso|cas|shib|shibboleth|signin)[.-]/i.test(u.hostname) ||
-      /\/(cas\/login|idp\/|saml2?\/|shibboleth|sso\/|login\b)/i.test(u.pathname) && !!ph && !u.hostname.endsWith('.' + ph);
+    if (p && proxyMenu(u, p)) return false;
+    const base = p ? proxyBase(u.hostname, p) : '';
+    return (base && u.hostname === base) || /(^|\.)(auth|login|idp|sso|cas|shib|shibboleth|signin)[.-]/i.test(u.hostname) ||
+      /\/(cas\/login|idp\/|saml2?\/|shibboleth|sso\/|login\b)/i.test(u.pathname) && !!p && !(base && u.hostname !== base);
+  }
+  // a page through the proxy (a publisher page, or its "logged in" menu): you're signed in
+  function isProxied(url, p) {
+    let u; try { u = new URL(url); } catch (e) { return false; }
+    const base = proxyBase(u.hostname, p);
+    return !!base && u.hostname !== base && !isSignin(url, p);
   }
   // ieeexplore-ieee-org.libproxy.berkeley.edu → ieeexplore.ieee.org (EZproxy proxy-by-hostname)
   function unproxiedHost(url, p) {
     let h; try { h = new URL(url).hostname; } catch (e) { return ''; }
-    const ph = proxyHost(p); if (!ph || !h.endsWith('.' + ph)) return h;
-    return h.slice(0, -(ph.length + 1)).replace(/--/g, '\0').replace(/-/g, '.').replace(/\0/g, '-');
+    const base = proxyBase(h, p); if (!base || h === base) return h;
+    return h.slice(0, -(base.length + 1)).replace(/--/g, '\0').replace(/-/g, '.').replace(/\0/g, '-');
   }
   // an empty page through the proxy: little text, nothing found
   const proxyBlank = (d, p) => !!(d && p && p.proxyOn && d.textLen != null && d.textLen < 200 && !(d.abstract || []).length && !(d.figures || []).length &&
-    !isSignin(d.url, p) && (() => { try { return new URL(d.url).hostname.endsWith('.' + proxyHost(p)); } catch (e) { return false; } })());
+    isProxied(d.url, p));
   // add sites / DOI prefixes to "don't use the proxy for"
   async function skipProxyFor(entries) {
     const p = await chrome.storage.sync.get(PROXY_DEFAULTS);
@@ -112,9 +132,8 @@ const FeedLib = (() => {
     if (!p || !p.proxyOn || !p.proxyPrefix) return 'off';
     try {
       const r = await fetch(proxyWrap(p.proxyPrefix, 'https://www.nature.com/robots.txt'), { credentials: 'include', cache: 'no-store' });
-      const ph = proxyHost(p), h = new URL(r.url).hostname;
       if (isSignin(r.url, p)) return 'out';                // login.libproxy… is the sign-in, not a proxied page
-      if (ph && h.endsWith('.' + ph)) return 'in';
+      if (isProxied(r.url, p)) return 'in';
       return 'unknown';
     } catch (e) { return 'unknown'; }
   }
@@ -356,6 +375,6 @@ const FeedLib = (() => {
   const CONFIG_KEYS = ['feedUrls', 'feedOrder', 'hiddenFeeds', 'feedNames', 'zotero', 'webdav'];
 
   return { looksDir, parseDir, fetchDir, allFeeds, visibleFeeds, isZotero, checkKey, collections, descendants, shortJournal,
-    FEED_OPTS, FEED_LIMITS, PROXY_DEFAULTS, proxied, proxyWrap, proxyUnwrap, unproxiedHost, proxyBlank, skipProxyFor, isSignin, proxyStatus, proxyHost,
+    FEED_OPTS, FEED_LIMITS, PROXY_DEFAULTS, proxied, proxyWrap, proxyUnwrap, unproxiedHost, proxyBlank, skipProxyFor, isSignin, isProxied, proxyBase, proxyStatus, proxyHost,
     zoteroFeed, WEBDAV, testWebDav, storedFile, loadState, CONFIG_KEYS };
 })();
