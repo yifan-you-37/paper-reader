@@ -64,6 +64,14 @@ const FeedLib = (() => {
     '10.48550', '10.1101', '10.3390', '10.3389', '10.1371', '10.7554', '10.7717', '10.5281'];
   const PROXY_DEFAULTS = { proxyOn: true, proxyPrefix: 'https://libproxy.berkeley.edu/login?qurl=', proxySkip: PROXY_SKIP.join('\n') };
   const proxyHost = p => { try { return new URL(p.proxyPrefix).hostname; } catch (e) { return ''; } };
+  // EZproxy takes the address two ways: "…login?qurl=" wants it encoded, "…login?url=" wants it as is
+  const proxyWrap = (prefix, url) => prefix + (/[?&]url=$/i.test(prefix) ? url : encodeURIComponent(url));
+  function proxyUnwrap(prefix, url) {
+    if (!prefix || !url || !url.startsWith(prefix)) return '';
+    const rest = url.slice(prefix.length);
+    if (/^https?:\/\//i.test(rest)) return rest;
+    try { return decodeURIComponent(rest); } catch (e) { return rest; }
+  }
   // the address to open for an article: through the proxy, unless it's off, already proxied, or an open site
   function proxied(url, p) {
     if (!p || !p.proxyOn || !p.proxyPrefix || !/^https?:\/\//.test(url || '')) return url;
@@ -74,7 +82,7 @@ const FeedLib = (() => {
       const s = raw.trim().toLowerCase(); if (!s) continue;
       if (/^10\.\d+$/.test(s) ? doi === s : (u.hostname === s || u.hostname.endsWith('.' + s))) return url;
     }
-    return p.proxyPrefix + encodeURIComponent(url);
+    return proxyWrap(p.proxyPrefix, url);
   }
   // a page asking you to sign in to the library (the proxy's own login, or the campus sign-in it sends you to)
   function isSignin(url, p) {
@@ -103,7 +111,7 @@ const FeedLib = (() => {
   async function proxyStatus(p) {
     if (!p || !p.proxyOn || !p.proxyPrefix) return 'off';
     try {
-      const r = await fetch(p.proxyPrefix + encodeURIComponent('https://www.nature.com/robots.txt'), { credentials: 'include', cache: 'no-store' });
+      const r = await fetch(proxyWrap(p.proxyPrefix, 'https://www.nature.com/robots.txt'), { credentials: 'include', cache: 'no-store' });
       const ph = proxyHost(p), h = new URL(r.url).hostname;
       if (isSignin(r.url, p)) return 'out';                // login.libproxy… is the sign-in, not a proxied page
       if (ph && h.endsWith('.' + ph)) return 'in';
@@ -348,6 +356,6 @@ const FeedLib = (() => {
   const CONFIG_KEYS = ['feedUrls', 'feedOrder', 'hiddenFeeds', 'feedNames', 'zotero', 'webdav'];
 
   return { looksDir, parseDir, fetchDir, allFeeds, visibleFeeds, isZotero, checkKey, collections, descendants, shortJournal,
-    FEED_OPTS, FEED_LIMITS, PROXY_DEFAULTS, proxied, unproxiedHost, proxyBlank, skipProxyFor, isSignin, proxyStatus, proxyHost,
+    FEED_OPTS, FEED_LIMITS, PROXY_DEFAULTS, proxied, proxyWrap, proxyUnwrap, unproxiedHost, proxyBlank, skipProxyFor, isSignin, proxyStatus, proxyHost,
     zoteroFeed, WEBDAV, testWebDav, storedFile, loadState, CONFIG_KEYS };
 })();

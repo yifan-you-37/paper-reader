@@ -42,7 +42,11 @@ chrome.storage.sync.get(FeedLib.PROXY_DEFAULTS).then(p => {
   const on = document.getElementById('proxyOn'), pre = document.getElementById('proxyPrefix'), skip = document.getElementById('proxySkip');
   on.checked = p.proxyOn; pre.value = p.proxyPrefix; skip.value = p.proxySkip;
   on.onchange = () => chrome.storage.sync.set({ proxyOn: on.checked }).then(flash);
-  pre.onchange = () => { pre.value = pre.value.trim(); chrome.storage.sync.set({ proxyPrefix: pre.value }).then(flash); };
+  // saved as you type (closing the page without leaving the box used to lose the change)
+  let preT = null;
+  const savePre = () => { clearTimeout(preT); const v = pre.value.trim(); if (v !== p.proxyPrefix) { p.proxyPrefix = v; chrome.storage.sync.set({ proxyPrefix: v }).then(() => { flash(); proxyStat(); }); } };
+  pre.oninput = () => { clearTimeout(preT); preT = setTimeout(savePre, 600); };
+  pre.onchange = savePre;
   skip.onchange = () => chrome.storage.sync.set({ proxySkip: skip.value.trim() }).then(flash);
   document.getElementById('proxySkipReset').onclick = () => { skip.value = FeedLib.PROXY_DEFAULTS.proxySkip; chrome.storage.sync.set({ proxySkip: skip.value }).then(flash); };
 });
@@ -78,10 +82,12 @@ chrome.storage.sync.get({ showVideos: true, figTables: 'together' }).then(s => {
 })();
 
 // library proxy: are you signed in right now?
-(async () => {
+async function proxyStat() {
   const el = document.getElementById('proxyStat');
+  el.textContent = 'Status: checking…';
   const p = await chrome.storage.sync.get(FeedLib.PROXY_DEFAULTS);
   if (!p.proxyOn) { el.textContent = 'Status: the proxy is off.'; return; }
   const st = await FeedLib.proxyStatus(p);
   el.textContent = { in: 'Status: signed in ✓', out: 'Status: signed out. Paper Feeds will ask you to sign in when it needs to.', unknown: 'Status: couldn\'t tell (offline?)' }[st] || '';
-})();
+}
+proxyStat();

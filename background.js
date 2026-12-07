@@ -4,6 +4,27 @@ const PROXY_DEFAULTS = { proxyOn: true, proxyPrefix: 'https://libproxy.berkeley.
 let proxyCache = null;
 const proxySettings = async () => proxyCache || (proxyCache = await chrome.storage.sync.get(PROXY_DEFAULTS));
 chrome.storage.onChanged.addListener((ch, area) => { if (area === 'sync' && (ch.proxyOn || ch.proxyPrefix)) proxyCache = null; });
+// EZproxy takes the address two ways: "…login?qurl=" wants it encoded, "…login?url=" wants it as is
+const proxyWrap = (prefix, url) => prefix + (/[?&]url=$/i.test(prefix) ? url : encodeURIComponent(url));
+function proxyUnwrap(prefix, url) {
+  if (!prefix || !url || !url.startsWith(prefix)) return '';
+  const rest = url.slice(prefix.length);
+  if (/^https?:\/\//i.test(rest)) return rest;
+  try { return decodeURIComponent(rest); } catch (e) { return rest; }
+}
+// A new proxy (another library): forget everything read through the old one (saved article details hold its
+// addresses, so reopening them would land on the old library's sign-in) and any reads waiting for its sign-in.
+chrome.storage.onChanged.addListener(async (ch, area) => {
+  if (area !== 'sync' || !ch.proxyPrefix) return;
+  let oldHost = ''; try { oldHost = new URL(ch.proxyPrefix.oldValue || PROXY_DEFAULTS.proxyPrefix).hostname; } catch (e) { }
+  let newHost = ''; try { newHost = new URL(ch.proxyPrefix.newValue || '').hostname; } catch (e) { }
+  if (!oldHost || oldHost === newHost) return;
+  signin.paused.splice(0); signin.tab = null;
+  const all = await S.get(null), drop = ['proxySignin'];
+  for (const [k, v] of Object.entries(all)) if (k !== 'proxySignin' && JSON.stringify(v || '').includes(oldHost)) drop.push(k);
+  await S.remove(drop);
+  await S.set({ proxyReset: Date.now() });                      // Paper Feeds reloads on this
+});
 // the library proxy's sign-in page, or the campus sign-in it sends you to (same test as FeedLib.isSignin)
 function isSignin(url, p) {
   let u, ph = ''; try { u = new URL(url); ph = new URL(p.proxyPrefix).hostname; } catch (e) { return false; }
@@ -359,7 +380,7 @@ async function signedIn() {
 // Paper Feeds' "Sign in" button: a normal tab you can see, on the proxy's sign-in page
 async function openSignin(url, fromTab) {
   const p = await proxySettings();
-  const t = await chrome.tabs.create({ url: url || (p.proxyPrefix + encodeURIComponent('https://www.nature.com/robots.txt')), active: true });
+  const t = await chrome.tabs.create({ url: url || proxyWrap(p.proxyPrefix, 'https://www.nature.com/robots.txt'), active: true });
   signin.tab = { id: t.id, back: fromTab };
 }
 chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
@@ -380,7 +401,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   const p = await proxySettings();
   if (!p.proxyOn || !p.proxyPrefix) return;
   if (info.url && info.url.startsWith(p.proxyPrefix)) {            // remember where it was meant to go
-    let orig = ''; try { orig = decodeURIComponent(info.url.slice(p.proxyPrefix.length)); } catch (e) { }
+    const orig = proxyUnwrap(p.proxyPrefix, info.url);
     if (orig) S.set({ ['porig:' + tabId]: orig });
     return;
   }

@@ -397,11 +397,12 @@
   // ---------- library proxy ----------
   let P = Object.assign({}, FeedLib.PROXY_DEFAULTS), signinWait = false;
   const viaProxy = url => FeedLib.proxied(url, P);
-  const unproxy = url => { const pre = P.proxyPrefix || ''; if (pre && url && url.startsWith(pre)) { try { return decodeURIComponent(url.slice(pre.length)); } catch (e) { } } return url; };
+  const unproxy = url => FeedLib.proxyUnwrap(P.proxyPrefix || '', url) || url;
   chrome.storage.sync.get(FeedLib.PROXY_DEFAULTS).then(p => { P = p; checkProxy(); });
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area === 'sync' && ['proxyOn', 'proxyPrefix', 'proxySkip'].some(k => ch[k])) chrome.storage.sync.get(FeedLib.PROXY_DEFAULTS).then(p => { P = p; checkProxy(); });
     if (area === 'session' && ch.proxySignin) showSignin(ch.proxySignin.newValue);
+    if (area === 'session' && ch.proxyReset && ch.proxyReset.newValue) location.reload();   // another library: start the open articles afresh
   });
   S.get('proxySignin').then(v => showSignin(v.proxySignin));
   // before reading anything in the background: are you signed in to the proxy?
@@ -416,7 +417,7 @@
     el.textContent = '';
     const dot = $('span', 'dot'), txt = $('span', 'txt', { in: 'Library: signed in', out: 'Library: signed out', checking: 'Library: checking…', unknown: 'Library: status unknown' }[state] || 'Library');
     el.append(dot, txt);
-    el.title = { in: 'Signed in to the library proxy: paywalled articles open with Berkeley\'s access. Click to check again.',
+    el.title = { in: 'Signed in to the library proxy: paywalled articles open with your library\'s access. Click to check again.',
       out: 'Not signed in to the library proxy: background reads of paywalled articles wait until you sign in.',
       unknown: 'Couldn\'t tell whether you\'re signed in to the library proxy (offline?). Click to check again.', checking: '' }[state] || '';
     if (state === 'out') { const a = $('a', '', 'Sign in'); a.onclick = e => { e.stopPropagation(); chrome.runtime.sendMessage({ type: 'proxy-signin', url: '' }); }; el.append(a); }
