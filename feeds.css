@@ -38,9 +38,13 @@ body.feeds a { cursor: pointer; text-decoration: none; }
 .it { display: flex; gap: 10px; padding: 10px 14px 10px 8px; border-bottom: 1px solid var(--line2); cursor: pointer; }
 .it:hover { background: var(--btn-hover); }
 .it.sel { background: var(--line); }
-.it .dot { flex: none; width: 14px; display: flex; justify-content: center; padding-top: 6px; }
-.it .dot i { width: 7px; height: 7px; border-radius: 50%; background: var(--link); }
-.it.read .dot i { background: transparent; border: 1px solid var(--line); }
+/* read/unread dot: the whole strip on the left is the button */
+.it .dot { flex: none; align-self: stretch; width: 22px; margin: -10px 0 -10px -8px; padding: 15px 0 0 8px; display: flex; justify-content: center; cursor: pointer; }
+.it .dot i { box-sizing: border-box; width: 9px; height: 9px; border-radius: 50%; background: var(--link); border: 1.5px solid var(--link); transition: background .12s, border-color .12s, transform .12s; }
+.it.read .dot i { background: transparent; border-color: var(--muted); opacity: .75; }
+.it .dot:hover i { transform: scale(1.25); }
+.it.read .dot:hover i { border-color: var(--link); opacity: 1; background: color-mix(in srgb, var(--link) 25%, transparent); }
+.it:not(.read) .dot:hover i { background: transparent; }
 .it .bd { flex: 1; min-width: 0; }
 .it .ti { color: var(--head); font-weight: 600; font-size: 14px; line-height: 1.35; }
 .it.read .ti { font-weight: 400; color: var(--text2); }
